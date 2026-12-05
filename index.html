@@ -97,6 +97,19 @@
       <div><label>Espera en cada checkpoint (s) · en carrito: <b id="esperaActual">—</b></label><input id="esperaCp" type="number" min="0" max="600" step="1" value="10"></div>
     </div>
     <div class="hint">Espera: se queda quieto ese tiempo en cada checkpoint donde se detiene (no en la salida ni en la meta). Con 0 solo hace la pausa de 2.5 s antes de girar. Se manda al iniciar la ruta.</div>
+    <h2 style="margin-top:16px">Esquivar obstáculos (en la ruta)</h2>
+    <div class="grid2">
+      <div><label>Rodear por</label>
+        <select id="evaLado"><option value="1" selected>Izquierda</option><option value="2">Derecha</option></select></div>
+      <div><label>Detenerse a (cm)</label><input id="evaDet" type="number" min="25" max="80" step="5" value="45"></div>
+      <div><label>Abrirse de lado (cm)</label><input id="evaAncho" type="number" min="10" max="200" step="5" value="25"></div>
+      <div><label>Rebasar (cm)</label><input id="evaLargo" type="number" min="10" max="400" step="5" value="60"></div>
+    </div>
+    <div class="hint">Siempre activo en las rectas de la ruta y en "Solo línea recta": si ve un obstáculo se detiene a esa distancia; si sigue ahí 1 s, gira 90° hacia el lado elegido, se abre, gira 90° para quedar paralelo, rebasa, gira 90° hacia su línea, regresa a ella, gira 90° al rumbo del tramo y sigue. Si lo quitan antes de 1 s, sigue sin rodear. La distancia del tramo se cuenta sobre la línea original, así que llega al checkpoint donde debe. Medidas: abrirse ≈ mitad del ancho del obstáculo + 15 cm; rebasar ≈ fondo del obstáculo + 50 cm (se detiene a ~20 cm del obstáculo y el carrito mide ~25 cm). Con 20 y 30 cm chocaba en la simulación. Se manda al cargar la ruta.</div>
+    <div class="kv" style="margin-top:8px">
+      <div><span>Evasión</span><b id="rEva">—</b></div>
+      <div><span>Distancia a su línea</span><b id="rLat">—</b></div>
+    </div>
     <div class="row" style="margin-top:12px">
       <button id="btnCargar" disabled>1. Cargar en el carrito</button>
       <button id="btnIniciar" class="primary" disabled>2. Iniciar ruta</button>
@@ -107,22 +120,7 @@
       <div><label>Distancia (m)</label><input id="rectaM" type="number" min="0.1" max="600" step="0.1" value="5"></div>
       <div style="display:flex;align-items:flex-end"><button id="btnRecta" disabled style="width:100%">Avanzar recto</button></div>
     </div>
-    <div class="hint">Avanza en línea recta la distancia indicada, sin giros, con el mismo control y PWM de recta que la ruta; si hay algo enfrente se detiene y espera. Arranca en cuanto el carrito confirma (2–4 s). Reemplaza la ruta en el carrito: para la ruta completa vuelve a usar "1. Cargar en el carrito".</div>
-    <h2 style="margin-top:16px">Línea recta con obstáculo</h2>
-    <div class="grid2">
-      <div><label>Distancia (m)</label><input id="obsM" type="number" min="1" max="600" step="0.5" value="10"></div>
-      <div><label>Rodear por</label>
-        <select id="evaLado"><option value="1" selected>Izquierda</option><option value="2">Derecha</option></select></div>
-      <div><label>Detectar a (cm)</label><input id="evaDet" type="number" min="25" max="120" step="5" value="45"></div>
-      <div><label>Abrirse de lado (cm)</label><input id="evaAncho" type="number" min="10" max="200" step="5" value="60"></div>
-      <div><label>Largo a rebasar (cm)</label><input id="evaLargo" type="number" min="0" max="400" step="5" value="60"></div>
-      <div style="display:flex;align-items:flex-end"><button id="btnObsRecta" disabled style="width:100%">Avanzar con obstáculo</button></div>
-    </div>
-    <div class="kv" style="margin-top:8px">
-      <div><span>Evasión</span><b id="rEva">—</b></div>
-      <div><span>Distancia a su línea</span><b id="rLat">—</b></div>
-    </div>
-    <div class="hint">Avanza en línea recta. Al ver un obstáculo a la distancia de detección (3 lecturas seguidas): se detiene, gira 90° hacia el lado elegido, se abre de lado, gira para quedar paralelo, avanza hasta rebasarlo, gira hacia su línea y revisa con el ultrasónico; si sigue ahí avanza 30 cm más y vuelve a revisar (hasta 8 veces). Ya libre, regresa a su línea, retoma el rumbo y termina la distancia: la distancia se cuenta sobre la línea original, así que acaba donde debe. Abrirse de lado = mitad del obstáculo + mitad del carrito + ~10 cm. Largo a rebasar = profundidad del obstáculo + largo del carrito + ~10 cm. El ultrasónico ve el piso a ~55–65 cm: no pongas la detección arriba de ~50 cm sin inclinarlo hacia arriba.</div>
+    <div class="hint">Avanza en línea recta la distancia indicada, sin giros, con el mismo control, PWM de recta y esquive de obstáculos que la ruta. Arranca en cuanto el carrito confirma (2–4 s). Reemplaza la ruta en el carrito: para la ruta completa vuelve a usar "1. Cargar en el carrito".</div>
     <div class="hint">Deja el carrito quieto unos segundos después de encenderlo (el IMU calibra el giroscopio). La ruta corre sola en el STM32: si se pierde el Bluetooth el carrito sigue, y al reconectar vuelve la telemetría.</div>
   </section>
 
@@ -473,7 +471,7 @@ function renumerar(){
 // ---------------- Guardar ruta y ajustes en este navegador ----------------
 // Así la tabla y los valores siguen ahí al recargar la página.
 const CLAVE_CFG = "carrito_cfg_v4";
-const CAMPOS_CFG = ["rectaM","obsM","evaLado","evaDet","evaAncho","evaLargo","pwmRecto","pwmGiro","esperaCp","vel"];
+const CAMPOS_CFG = ["rectaM","evaLado","evaDet","evaAncho","evaLargo","pwmRecto","pwmGiro","esperaCp","vel"];
 let cargandoCfg = false;
 function guardarConfig(){
   if(cargandoCfg) return;
@@ -516,17 +514,16 @@ function sumaRuta(r){
   return s;
 }
 
-let rutaVerificada = false, esperandoRuta = null, rutaIdActiva = 0, giroEsperado = null, rectaConEva = false;
+let rutaVerificada = false, esperandoRuta = null, rutaIdActiva = 0, giroEsperado = null;
 // Distancia de paro por obstáculo (cm). El control (Kp, Ki, Kd y compensación) y los factores
 // quedan con los valores que trae el firmware; la página ya no los cambia.
 const PARO_OBSTACULO_CM = 20;
-function comandoEva(activa){
-  if(!activa) return "O0,45,60,60,60,0,2";   // evasión apagada: solo se detiene y espera
+function comandoEva(){
   const lim = (id, a, b) => Math.round(Math.max(a, Math.min(b, +$(id).value || a)));
-  // lado, detectar, abrirse, rebasar, ángulo (solo modo curva), tramos (bit 0 = tramo 1), modo 2 = rectangular
-  return `O${+$("evaLado").value === 2 ? 2 : 1},${lim("evaDet",25,120)},${lim("evaAncho",10,200)},${lim("evaLargo",0,400)},60,1,2`;
+  // lado, detenerse a, abrirse, rebasar, ángulo (no se usa), tramos (0 = todos), modo 3 = rodear tras 1 s detenido
+  return `O${+$("evaLado").value === 2 ? 2 : 1},${lim("evaDet",25,80)},${lim("evaAncho",10,200)},${lim("evaLargo",10,400)},60,0,3`;
 }
-async function cargarRuta(rutaRecta, conEvasion){
+async function cargarRuta(rutaRecta){
   const recta = Array.isArray(rutaRecta);
   const r = recta ? rutaRecta : leerRuta();
   if(!r.length){ msgRuta("Agrega al menos un tramo.", "bad"); return; }
@@ -534,7 +531,7 @@ async function cargarRuta(rutaRecta, conEvasion){
   msgRuta("Enviando ruta…");
   giroEsperado = null;
   await enviar("Y0,1000,10,0,30");   // ladeo apagado (ya no se usa)
-  await enviar(comandoEva(!!conEvasion));
+  await enviar(comandoEva());   // esquive de obstáculos (siempre activo)
   await enviar("U" + PARO_OBSTACULO_CM);
   await enviar("P0");
   for(let i = 0; i < r.length; i++) await enviar(`P${i+1},${r[i].lado}${Number.isInteger(r[i].grados) ? r[i].grados : r[i].grados.toFixed(1)},${r[i].cm}`);
@@ -558,7 +555,7 @@ function revisarRuta(o){
     esperandoRuta = null;
     if(recta){
       rutaVerificada = false; actualizarBotones();
-      msgRuta(`✓ Recta de ${(cmRecta/100).toFixed(2)} m${rectaConEva ? " con evasión" : ""} confirmada; arrancando. Para la ruta completa vuelve a cargarla.`, "ok");
+      msgRuta(`✓ Recta de ${(cmRecta/100).toFixed(2)} m confirmada; arrancando. Para la ruta completa vuelve a cargarla.`, "ok");
       iniciarRuta();
     } else {
       rutaVerificada = true;
@@ -578,7 +575,7 @@ async function iniciarRuta(){
 }
 function msgRuta(t, clase){ const m = $("msgRuta"); m.textContent = t; m.style.color = clase === "ok" ? "var(--ok)" : clase === "bad" ? "var(--bad)" : "var(--muted)"; }
 
-const FW_APP = 41;   // versión del firmware que espera esta app (4.1)
+const FW_APP = 42;   // versión del firmware que espera esta app (4.2)
 
 // ---------------- Manual ----------------
 let repetidor = null, cmdManual = null;
@@ -698,23 +695,15 @@ function actualizarBotones(){
   $("btnIniciar").disabled = !conectado || corriendo || !rutaVerificada;
   document.querySelectorAll("#girosExactos button").forEach(b => b.disabled = !conectado || corriendo);
   $("btnRecta").disabled = !conectado || corriendo;
-  $("btnObsRecta").disabled = !conectado || corriendo;
 }
 $("btnConectar").onclick = () => { $("chkReconectar").checked = true; conectar(); };
 $("btnDesconectar").onclick = desconectar;
 $("btnAgregar").onclick = () => { filaRuta(90, 100, "R"); renumerar(); rutaVerificada = false; };
-$("btnCargar").onclick = () => { rectaConEva = false; cargarRuta(); };
+$("btnCargar").onclick = () => cargarRuta();
 $("btnRecta").onclick = () => {
   const m = +$("rectaM").value;
   if(!(m >= 0.1 && m <= 600)){ msgRuta("La distancia debe estar entre 0.1 y 600 m.", "bad"); return; }
-  rectaConEva = false;
-  cargarRuta([{lado:"R", grados:0, giro:0, cm: Math.round(m*100)}], false);
-};
-$("btnObsRecta").onclick = () => {
-  const m = +$("obsM").value;
-  if(!(m >= 1 && m <= 600)){ msgRuta("La distancia debe estar entre 1 y 600 m.", "bad"); return; }
-  rectaConEva = true;
-  cargarRuta([{lado:"R", grados:0, giro:0, cm: Math.round(m*100)}], true);
+  cargarRuta([{lado:"R", grados:0, giro:0, cm: Math.round(m*100)}]);
 };
 $("btnIniciar").onclick = iniciarRuta;
 $("btnParar").onclick = parar;
@@ -724,6 +713,10 @@ $("btnLimpiar").onclick = () => { datos.length = 0; serie.length = 0; $("nDatos"
 $("log").insertAdjacentHTML("beforebegin", '<label style="display:flex;gap:6px;align-items:center;margin:8px 0 6px"><input type="checkbox" id="chkLogTodo" style="width:auto"> mostrar también las tramas de telemetría en el registro</label>');
 
 $("btnRutaOriginal").onclick = rutaOriginal;
+// Cambiar el esquive no cambia la ruta (ni su suma): se manda enseguida si el carrito está quieto.
+["evaLado","evaDet","evaAncho","evaLargo"].forEach(id => $(id).addEventListener("change", () => {
+  if(conectado && !(ultimoN && ultimoN.route === "RUNNING")) enviar(comandoEva());
+}));
 CAMPOS_CFG.forEach(id => { $(id).addEventListener("input", guardarConfig); $(id).addEventListener("change", guardarConfig); });
 cargarConfig();
 renumerar(); dibujar();
