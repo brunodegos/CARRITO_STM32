@@ -95,10 +95,8 @@
       <div><label>PWM en recta (%)</label><input id="pwmRecto" type="number" min="10" max="90" step="5" value="80"></div>
       <div><label>PWM máximo de giro (%)</label><input id="pwmGiro" type="number" min="10" max="90" step="5" value="90"></div>
       <div><label>Espera en cada checkpoint (s) · en carrito: <b id="esperaActual">—</b></label><input id="esperaCp" type="number" min="0" max="600" step="1" value="10"></div>
-      <div><label>Factor de giro · en carrito: <b id="giroActual">—</b></label><input id="factorGiro" type="number" min="0.9" max="1.1" step="0.001" value="1.000"></div>
     </div>
     <div class="hint">Espera: se queda quieto ese tiempo en cada checkpoint donde se detiene (no en la salida ni en la meta). Con 0 solo hace la pausa de 2.5 s antes de girar. Se manda al iniciar la ruta.</div>
-    <div class="hint">Factor de giro = lo que marca el IMU / lo que giró de verdad. Con la escuadra: 356.6 / 360 = 0.990. Se envía al cargar la ruta.</div>
     <div class="row" style="margin-top:12px">
       <button id="btnCargar" disabled>1. Cargar en el carrito</button>
       <button id="btnIniciar" class="primary" disabled>2. Iniciar ruta</button>
@@ -109,7 +107,22 @@
       <div><label>Distancia (m)</label><input id="rectaM" type="number" min="0.1" max="600" step="0.1" value="5"></div>
       <div style="display:flex;align-items:flex-end"><button id="btnRecta" disabled style="width:100%">Avanzar recto</button></div>
     </div>
-    <div class="hint">Avanza en línea recta la distancia indicada, sin giros, con el mismo control, PWM de recta, paro por obstáculo y evasión que la ruta. Arranca en cuanto el carrito confirma (2–4 s). Reemplaza la ruta en el carrito: para la ruta completa vuelve a usar "1. Cargar en el carrito".</div>
+    <div class="hint">Avanza en línea recta la distancia indicada, sin giros, con el mismo control y PWM de recta que la ruta; si hay algo enfrente se detiene y espera. Arranca en cuanto el carrito confirma (2–4 s). Reemplaza la ruta en el carrito: para la ruta completa vuelve a usar "1. Cargar en el carrito".</div>
+    <h2 style="margin-top:16px">Línea recta con obstáculo</h2>
+    <div class="grid2">
+      <div><label>Distancia (m)</label><input id="obsM" type="number" min="1" max="600" step="0.5" value="10"></div>
+      <div><label>Rodear por</label>
+        <select id="evaLado"><option value="1" selected>Izquierda</option><option value="2">Derecha</option></select></div>
+      <div><label>Detectar a (cm)</label><input id="evaDet" type="number" min="25" max="120" step="5" value="45"></div>
+      <div><label>Abrirse de lado (cm)</label><input id="evaAncho" type="number" min="10" max="200" step="5" value="60"></div>
+      <div><label>Largo a rebasar (cm)</label><input id="evaLargo" type="number" min="0" max="400" step="5" value="60"></div>
+      <div style="display:flex;align-items:flex-end"><button id="btnObsRecta" disabled style="width:100%">Avanzar con obstáculo</button></div>
+    </div>
+    <div class="kv" style="margin-top:8px">
+      <div><span>Evasión</span><b id="rEva">—</b></div>
+      <div><span>Distancia a su línea</span><b id="rLat">—</b></div>
+    </div>
+    <div class="hint">Avanza en línea recta. Al ver un obstáculo a la distancia de detección (3 lecturas seguidas): se detiene, gira 90° hacia el lado elegido, se abre de lado, gira para quedar paralelo, avanza hasta rebasarlo, gira hacia su línea y revisa con el ultrasónico; si sigue ahí avanza 30 cm más y vuelve a revisar (hasta 8 veces). Ya libre, regresa a su línea, retoma el rumbo y termina la distancia: la distancia se cuenta sobre la línea original, así que acaba donde debe. Abrirse de lado = mitad del obstáculo + mitad del carrito + ~10 cm. Largo a rebasar = profundidad del obstáculo + largo del carrito + ~10 cm. El ultrasónico ve el piso a ~55–65 cm: no pongas la detección arriba de ~50 cm sin inclinarlo hacia arriba.</div>
     <div class="hint">Deja el carrito quieto unos segundos después de encenderlo (el IMU calibra el giroscopio). La ruta corre sola en el STM32: si se pierde el Bluetooth el carrito sigue, y al reconectar vuelve la telemetría.</div>
   </section>
 
@@ -137,68 +150,6 @@
   </section>
 
   <section>
-    <h2>Control PID de rumbo (recta y curva)</h2>
-    <div class="grid2">
-      <div><label>Kp (‰ PWM / grado)</label><input id="kp" type="number" step="0.5" min="0" value="25"></div>
-      <div><label>Kd (‰ PWM / (grado/s))</label><input id="kd" type="number" step="0.1" min="0" value="3"></div>
-      <div><label>Ki (‰ PWM / (grado·s))</label><input id="ki" type="number" step="0.5" min="0" value="5"></div>
-      <div><label>Integral ahora</label><div id="ctlI" class="badge" style="margin-top:6px">—</div></div>
-      <div><label>Estado</label><div id="ctlEstado" class="badge" style="margin-top:6px">sin confirmar</div></div>
-      <div style="display:flex;align-items:flex-end"><button id="btnControl" disabled style="width:100%">Enviar control</button></div>
-    </div>
-    <div class="hint">Corrección = compensación + Kp × error + Ki × (error acumulado en el tiempo) + Kd × (cambio del error por segundo). Ej.: Kp = 25 → con 1° de error un motor sube 2.5 % de PWM y el otro baja 2.5 %. Kd frena la corrección cuando el error ya está bajando (evita que serpentee). Ki elimina el error que se queda fijo (el PD solo dejaba el carrito ~0.5° chueco todo el tiempo): va sumando el error y corrige hasta que llega a 0. Solo suma avanzando de frente, después del primer segundo de cada recta y fuera de curvas y evasión; se conserva entre tramos (aprende la diferencia entre motores) y se borra al cambiar la compensación. "Integral ahora" = cuánto está corrigiendo (‰ de PWM). Ki = 0 → PD como antes.</div>
-    <h2 style="margin-top:16px">Compensación de motores</h2>
-    <div class="grid2">
-      <div><label>Compensación (‰, − = más PWM a la izquierda) · en carrito: <b id="trimActual">—</b></label><input id="trim" type="number" step="1" min="-250" max="250" value="-46"></div>
-      <div style="display:flex;align-items:flex-end"><button id="btnTrim" disabled style="width:100%">Enviar compensación</button></div>
-    </div>
-    <div class="hint">Con PD (sin integral) esta compensación sostiene la diferencia entre motores. En una recta larga mira el error de rumbo promedio: compensación nueva = actual + 15 × error promedio (con su signo). Ej.: −58 con error +0.6° → −49.</div>
-    <h2 style="margin-top:16px">Calibración de distancia</h2>
-    <div class="grid2">
-      <div><label>Factor (1.000 = sin cambio) · en carrito: <b id="factorActual">—</b></label><input id="factor" type="number" step="0.005" min="0.5" max="2" value="1.000"></div>
-      <div style="display:flex;align-items:flex-end"><button id="btnFactor" disabled style="width:100%">Enviar factor</button></div>
-    </div>
-    <div class="hint">En el piso real: manda un tramo de 500 cm y mide lo que recorrió de verdad. Factor = distancia real / 500. Si se queda corto (las llantas patinan), el factor es menor que 1; si se pasa, mayor que 1.</div>
-    <h2 style="margin-top:16px">Paro por obstáculo</h2>
-    <div class="grid2">
-      <div><label>Distancia (cm, 0 = apagado) · en carrito: <b id="obstActual">—</b></label><input id="obstCm" type="number" min="0" max="200" step="1" value="20"></div>
-      <div style="display:flex;align-items:flex-end"><button id="btnObst" disabled style="width:100%">Enviar</button></div>
-    </div>
-    <div class="hint">El ultrasónico ve el piso a ~50–75 cm; con 40 cm un desnivel lo paraba. Se envía también al cargar la ruta.</div>
-    <h2 style="margin-top:16px">Evasión de obstáculos</h2>
-    <div class="kv">
-      <div><span>Evasión</span><b id="rEva">—</b></div>
-      <div><span>Distancia a su línea</span><b id="rLat">—</b></div>
-      <div><span>En carrito</span><b id="rEvaCfg" style="font-size:14px">—</b></div>
-    </div>
-    <div class="grid2">
-      <div><label>Modo</label>
-        <select id="evaModo">
-          <option value="2" selected>Rectangular (gira 90°, rebasa, revisa y regresa)</option>
-          <option value="1">Curva</option>
-        </select></div>
-      <div><label>Rodear por</label>
-        <select id="evaLado">
-          <option value="0" selected>Apagado</option>
-          <option value="1">Izquierda</option>
-          <option value="2">Derecha</option>
-        </select></div>
-      <div><label>Detectar a (cm)</label><input id="evaDet" type="number" min="20" max="200" step="5" value="45"></div>
-      <div><label>Abrirse de lado (cm)</label><input id="evaAncho" type="number" min="10" max="200" step="5" value="60"></div>
-      <div><label>Largo a rebasar (cm)</label><input id="evaLargo" type="number" min="0" max="400" step="5" value="60"></div>
-      <div><label>Ángulo máximo de la curva (°, solo modo curva)</label><input id="evaAng" type="number" min="10" max="60" step="5" value="60"></div>
-      <div><label>Tramos donde actúa</label>
-        <div id="evaTramos" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
-          <label><input type="checkbox" value="1" checked> 1</label><label><input type="checkbox" value="2" checked> 2</label>
-          <label><input type="checkbox" value="3" checked> 3</label><label><input type="checkbox" value="4"> 4</label>
-          <label><input type="checkbox" value="5" checked> 5</label><label><input type="checkbox" value="6" checked> 6</label>
-        </div></div>
-      <div style="display:flex;align-items:flex-end"><button id="btnEva" disabled style="width:100%">Enviar evasión</button></div>
-    </div>
-    <div class="hint">El modo curva necesita detectar a 60 cm o más (con 45 cm no alcanza a abrirse y choca). Rectangular: al ver el obstáculo (3 lecturas seguidas) se detiene, gira 90° hacia el lado elegido, avanza "abrirse de lado", gira 90° para quedar paralelo, avanza hasta rebasar el obstáculo, gira 90° hacia su línea y revisa con el ultrasónico: si el obstáculo sigue ahí, vuelve a quedar paralelo, avanza 30 cm y revisa otra vez (hasta 8 veces); si ya está libre, regresa a su línea, gira al rumbo del tramo y sigue. Curva: lo mismo pero sin detenerse, con curvas de hasta el ángulo máximo. La distancia del tramo se cuenta sobre la línea original, así que termina donde debe. Abrirse de lado = mitad del ancho del obstáculo + mitad del ancho del carrito + ~10 cm. Largo a rebasar = profundidad del obstáculo + largo del carrito + ~10 cm. Si no queda espacio en el tramo (≈ detección + largo + 2.5 × abrirse + 30 cm), se detiene como antes. El ultrasónico ve el piso a ~55–65 cm: con detección mayor a ~50 cm inclínalo un poco hacia arriba. Se envía también al cargar la ruta.</div>
-  </section>
-
-  <section>
     <h2>Manual</h2>
     <div class="pad">
       <span></span><button data-cmd="F">▲</button><span></span>
@@ -213,22 +164,6 @@
       <button data-giro="L90" disabled>↺ 90° izq.</button><button data-giro="L45" disabled>↺ 45° izq.</button>
       <button data-giro="R45" disabled>45° der. ↻</button><button data-giro="R90" disabled>90° der. ↻</button>
     </div>
-    <h2 style="margin-top:16px">Grabar y repetir camino</h2>
-    <div class="kv">
-      <div><span>Grabando</span><b id="gEstado">—</b></div>
-      <div><span>Camino grabado</span><b id="gN">—</b></div>
-      <div><span>Guardado en el carrito</span><b id="gFlash">—</b></div>
-      <div><span>Repetición</span><b id="gRep" style="font-size:14px">—</b></div>
-    </div>
-    <div class="row" style="margin-top:8px">
-      <button id="btnGrabar" disabled>● Grabar</button>
-      <button id="btnCheck" disabled>Parada</button>
-      <button id="btnTerminarGrab" disabled>■ Terminar y guardar</button>
-      <button id="btnRepetir" class="primary" disabled>▶ Repetir camino</button>
-    </div>
-    <div class="msg" id="msgGrab"></div>
-    <div class="hint">Cómo grabar: pon el carrito en la salida y pícale "Grabar" (la velocidad manual se pone igual al PWM de recta). Manéjalo como quieras: adelante, reversa, giros con ◀ ▶ o giros exactos, rodeos. Se guarda el camino completo (un punto cada 5 cm). Donde quieras que espere, pícale "Parada" (o la tecla C). Al final pícale "Terminar y guardar": se guarda en la memoria del carrito y no se borra al apagarlo.</div>
-    <div class="hint">Cómo repetir: regresa el carrito a la salida <b>en el mismo lugar y con la misma orientación</b> y pícale "Repetir camino". Sigue los puntos con el control PD; donde giraste en su lugar o cambiaste a reversa, se detiene y gira igual; las correcciones chiquitas (menos de 15°) las hace sin detenerse. En las paradas espera el tiempo de "Espera en cada checkpoint". Usa el PWM de recta y de giro de la sección Ruta. Se detiene si hay un obstáculo enfrente (no lo rodea). PARAR la cancela. Máximo 250 m de camino.</div>
   </section>
 
   <section>
@@ -296,7 +231,7 @@
 <script>
 "use strict";
 // ---------------- Conexión BLE (HM-10: servicio FFE0, característica FFE1) ----------------
-const SERVICIO = 0xFFE0;
+const SERVICIO = "0000ffe0-0000-1000-8000-00805f9b34fb";   // servicio del HM-10, con el UUID completo (más compatible con Bluefy que el número corto)
 let dispositivo = null, carRx = null, carTx = null, conectado = false, buffer = "";
 let colaEscritura = Promise.resolve();
 const $ = id => document.getElementById(id);
@@ -312,7 +247,15 @@ async function conectar(){
     dispositivo = await navigator.bluetooth.requestDevice(opciones);
     dispositivo.addEventListener("gattserverdisconnected", alDesconectar);
     await abrirGatt();
-  }catch(e){ registrar("! " + e.message); estadoBle("Desconectado"); }
+  }catch(e){
+    registrar("! " + e.message);
+    // mostrar el motivo en pantalla (en el teléfono no se ve el registro)
+    const m = e.name === "NotFoundError" ? (/cancel/i.test(e.message) ? "Búsqueda cancelada." : "No encontró el HM-10. Revisa que el carrito esté prendido; prueba marcar «mostrar todos los dispositivos».")
+            : e.name === "SecurityError" || e.name === "NotAllowedError" ? "El navegador no dio permiso de Bluetooth. En el iPhone: Ajustes → Bluefy → Bluetooth activado."
+            : "No se pudo conectar: " + e.message;
+    estadoBle(m);
+    if($("ctlAviso")) $("ctlAviso").textContent = m;
+  }
 }
 
 async function abrirGatt(){
@@ -443,7 +386,6 @@ function pintarN(o){
     $("tBat").textContent = v(o.bat_mv, o.bat_min_mv);
   }
   if(typeof o.i2c_err === "number") $("rI2c").textContent = o.i2c_err;
-  if(typeof o.trim === "number") $("trimActual").textContent = o.trim + " ‰";
   if(typeof o.imu_hw_rst === "number") $("rHwRst").textContent = o.imu_hw_rst;
   if(typeof o.reset === "string"){ $("rReset").textContent = o.reset; $("rReset").style.color = o.reset === "BAJO_VOLTAJE" ? "var(--bad)" : ""; }
   if(typeof o.imu_resets === "number"){ $("rImuRes").textContent = o.imu_resets; $("rImuRes").style.color = o.imu_resets ? "var(--warn)" : "var(--ok)"; }
@@ -458,20 +400,10 @@ function pintarN(o){
     $("rEva").style.color = o.eva ? "var(--warn)" : "";
     $("rLat").textContent = (o.lat_mm/10).toFixed(0) + " cm" + (o.lat_mm > 0 ? " (der.)" : o.lat_mm < 0 ? " (izq.)" : "");
   }
-  if(o.eva_cfg !== undefined){
-    const c = String(o.eva_cfg).split(",").map(Number);
-    if(!c[0]) $("rEvaCfg").textContent = "apagada";
-    else {
-      const tr = []; for(let k = 0; k < 10; k++) if(!c[5] || (c[5]>>k)&1) tr.push(k+1);
-      $("rEvaCfg").textContent = `${c[6]===1?"curva":"rectangular"} · ${c[0]===1?"izq.":"der."} · detecta ${c[1]} · abre ${c[2]} · rebasa ${c[3]} cm · ${c[4]}° · tramos ${c[5]? tr.filter(t=>t<=6).join(","):"todos"}`;
-    }
-  }
-
-  if(o.rec !== undefined) pintarCamino(o);
   $("rExplica").textContent = MOTIVOS[o.route] || "";
   if(o.route === "RUNNING") rutaIdActiva = o.route_id; else rutaIdActiva = 0;
   // Confirmaciones
-  revisarRuta(o); revisarControl(o);
+  revisarRuta(o);
   serie.push({t:o._pc_ms, err:o.hdg_err, corr:typeof o.steer === "number" ? o.steer/10 : null}); recortarSerie(); dibujar();
   actualizarBotones();
 }
@@ -540,14 +472,13 @@ function renumerar(){
 
 // ---------------- Guardar ruta y ajustes en este navegador ----------------
 // Así la tabla y los valores siguen ahí al recargar la página.
-const CLAVE_CFG = "carrito_cfg_v3";
-const CAMPOS_CFG = ["evaModo","evaLado","evaDet","evaAncho","evaLargo","evaAng","rectaM","pwmRecto","pwmGiro","esperaCp","factorGiro","kp","kd","ki","factor","obstCm","vel","trim"];
+const CLAVE_CFG = "carrito_cfg_v4";
+const CAMPOS_CFG = ["rectaM","obsM","evaLado","evaDet","evaAncho","evaLargo","pwmRecto","pwmGiro","esperaCp","vel"];
 let cargandoCfg = false;
 function guardarConfig(){
   if(cargandoCfg) return;
   const cfg = {ruta: leerRuta().map(t => [t.grados, t.cm, t.lado]), campos: {}};
   CAMPOS_CFG.forEach(id => cfg.campos[id] = $(id).value);
-  cfg.evaTramos = [...document.querySelectorAll("#evaTramos input")].map(c => c.checked);
   try{ localStorage.setItem(CLAVE_CFG, JSON.stringify(cfg)); }catch(e){}
 }
 function cargarConfig(){
@@ -558,7 +489,6 @@ function cargarConfig(){
   const ruta = cfg && Array.isArray(cfg.ruta) && cfg.ruta.length ? cfg.ruta : RUTA_INICIAL;
   ruta.slice(0, 10).forEach(([g,cm,lado]) => filaRuta(g, cm, lado));
   if(cfg && cfg.campos) CAMPOS_CFG.forEach(id => { if(cfg.campos[id] !== undefined) $(id).value = cfg.campos[id]; });
-  if(cfg && Array.isArray(cfg.evaTramos)) document.querySelectorAll("#evaTramos input").forEach((c,k) => { if(cfg.evaTramos[k] !== undefined) c.checked = !!cfg.evaTramos[k]; });
   $("velTxt").textContent = ($("vel").value*10) + " %";
   cargandoCfg = false;
 }
@@ -586,19 +516,26 @@ function sumaRuta(r){
   return s;
 }
 
-let rutaVerificada = false, esperandoRuta = null, rutaIdActiva = 0, giroEsperado = null;
-async function cargarRuta(rutaRecta){
+let rutaVerificada = false, esperandoRuta = null, rutaIdActiva = 0, giroEsperado = null, rectaConEva = false;
+// Distancia de paro por obstáculo (cm). El control (Kp, Ki, Kd y compensación) y los factores
+// quedan con los valores que trae el firmware; la página ya no los cambia.
+const PARO_OBSTACULO_CM = 20;
+function comandoEva(activa){
+  if(!activa) return "O0,45,60,60,60,0,2";   // evasión apagada: solo se detiene y espera
+  const lim = (id, a, b) => Math.round(Math.max(a, Math.min(b, +$(id).value || a)));
+  // lado, detectar, abrirse, rebasar, ángulo (solo modo curva), tramos (bit 0 = tramo 1), modo 2 = rectangular
+  return `O${+$("evaLado").value === 2 ? 2 : 1},${lim("evaDet",25,120)},${lim("evaAncho",10,200)},${lim("evaLargo",0,400)},60,1,2`;
+}
+async function cargarRuta(rutaRecta, conEvasion){
   const recta = Array.isArray(rutaRecta);
   const r = recta ? rutaRecta : leerRuta();
   if(!r.length){ msgRuta("Agrega al menos un tramo.", "bad"); return; }
   rutaVerificada = false; actualizarBotones();
   msgRuta("Enviando ruta…");
-  const fg = Math.round(Math.max(0.9, Math.min(1.1, +$("factorGiro").value || 1))*1000);
-  giroEsperado = fg;
+  giroEsperado = null;
   await enviar("Y0,1000,10,0,30");   // ladeo apagado (ya no se usa)
-  await enviar(comandoEva());
-  await enviar("K" + fg);
-  await enviar("U" + valorObst());
+  await enviar(comandoEva(!!conEvasion));
+  await enviar("U" + PARO_OBSTACULO_CM);
   await enviar("P0");
   for(let i = 0; i < r.length; i++) await enviar(`P${i+1},${r[i].lado}${Number.isInteger(r[i].grados) ? r[i].grados : r[i].grados.toFixed(1)},${r[i].cm}`);
   esperandoRuta = {suma: sumaRuta(r), n: r.length, hasta: Date.now() + 8000, recta, cm: r[0].cm};
@@ -615,14 +552,13 @@ async function cargarRuta(rutaRecta){
   }, 8200);   // la trama N llega cada 2 s
 }
 function revisarRuta(o){
-  if(o.turn_factor !== undefined) $("giroActual").textContent = (o.turn_factor/1000).toFixed(3);
   if(esperandoRuta && o.legs === esperandoRuta.n && o.route_sum === esperandoRuta.suma &&
      (giroEsperado === null || o.turn_factor === undefined || o.turn_factor === giroEsperado)){
     const recta = esperandoRuta.recta, cmRecta = esperandoRuta.cm;
     esperandoRuta = null;
     if(recta){
       rutaVerificada = false; actualizarBotones();
-      msgRuta(`✓ Recta de ${(cmRecta/100).toFixed(2)} m confirmada; arrancando. Para la ruta completa vuelve a cargarla.`, "ok");
+      msgRuta(`✓ Recta de ${(cmRecta/100).toFixed(2)} m${rectaConEva ? " con evasión" : ""} confirmada; arrancando. Para la ruta completa vuelve a cargarla.`, "ok");
       iniciarRuta();
     } else {
       rutaVerificada = true;
@@ -642,78 +578,7 @@ async function iniciarRuta(){
 }
 function msgRuta(t, clase){ const m = $("msgRuta"); m.textContent = t; m.style.color = clase === "ok" ? "var(--ok)" : clase === "bad" ? "var(--bad)" : "var(--muted)"; }
 
-// ---------------- Control ----------------
-let ctlEsperado = null;
-async function enviarControl(){
-  const x100 = v => Math.max(0, Math.min(65535, Math.round((+v || 0)*100)));
-  ctlEsperado = {kp:x100($("kp").value), kd:x100($("kd").value), ki:x100($("ki").value)};
-  await enviar(`C${ctlEsperado.kp},${ctlEsperado.kd},${ctlEsperado.ki}`);
-  const e = $("ctlEstado"); e.textContent = "esperando…"; e.className = "badge warn";
-}
-function revisarControl(o){
-  const e = $("ctlEstado");
-  if(o.i_term !== undefined) $("ctlI").textContent = (o.i_term > 0 ? "+" : "") + o.i_term + " ‰";
-  if(ctlEsperado && o.kp === ctlEsperado.kp && o.kd === ctlEsperado.kd && o.ki === ctlEsperado.ki){
-    ctlEsperado = null;
-  }
-  if(!ctlEsperado){
-    e.textContent = `en carrito: ${o.ki ? "PID" : "PD"}  Kp ${o.kp/100}  Ki ${(o.ki||0)/100}  Kd ${o.kd/100}`; e.className = "badge ok";
-  }
-  $("factorActual").textContent = (o.dist_factor/1000).toFixed(3);
-  if(o.obst_cm !== undefined) $("obstActual").textContent = o.obst_cm ? o.obst_cm + " cm" : "apagado";
-}
-function valorObst(){ const v = Math.round(+$("obstCm").value || 0); return v === 0 ? 0 : Math.max(10, Math.min(200, v)); }
-async function enviarObst(){ await enviar("U" + valorObst()); }
-function comandoEva(){
-  let mask = 0; document.querySelectorAll("#evaTramos input").forEach(c => { if(c.checked) mask |= 1 << (+c.value - 1); });
-  const lado = mask ? (+$("evaLado").value || 0) : 0;
-  const lim = (id, a, b) => Math.round(Math.max(a, Math.min(b, +$(id).value || a)));
-  return `O${lado},${lim("evaDet",20,200)},${lim("evaAncho",10,200)},${lim("evaLargo",0,400)},${lim("evaAng",10,60)},${mask},${+$("evaModo").value === 1 ? 1 : 2}`;
-}
-async function enviarEva(){ await enviar(comandoEva()); }
-async function enviarTrim(){
-  const v = Math.round(+$("trim").value || 0);
-  if(v < -250 || v > 250){ alert("La compensación va de -250 a 250."); return; }
-  await enviar("A" + (v + 1000));
-}
-async function enviarFactor(){
-  const f = Math.round((+$("factor").value || 1)*1000);
-  if(f < 500 || f > 2000){ alert("El factor debe estar entre 0.5 y 2."); return; }
-  await enviar("M" + f);
-}
-
-// ---------------- Grabar y repetir camino ----------------
-const FW_APP = 40;   // versión del firmware que espera esta app (4.0)
-let grabPend = null;   // orden Grabar esperando confirmación del carrito
-// W1 grabar · W2 parada · W0 terminar y guardar · J<pwm recta>,<pwm giro>,<id>,<espera s> repetir · Q<R|L><grados> giro exacto
-const CAM_ESTADOS = {IDLE:"—", RUNNING:"repitiendo", DONE:"terminado ✓", CANCELLED:"detenido a mano", IMU:"se perdió el IMU",
-  ATASCO:"atorado", LIMIT:"tiempo máximo", NO_PATH:"no hay camino grabado", NO_IMU:"el IMU no está listo", ERROR:"error"};
-function msgGrab(t, clase){ const m = $("msgGrab"); m.textContent = t; m.style.color = clase === "ok" ? "var(--ok)" : clase === "bad" ? "var(--bad)" : "var(--muted)"; }
-function pintarCamino(o){
-  if(grabPend){
-    if(o.rec){ clearTimeout(grabPend.timer); grabPend = null; msgGrab("Grabando: manéjalo; marca las paradas con \"Parada\" o la tecla C.", "ok"); }
-    else if(o.rec_msg === "NO_IMU" && o._pc_ms > grabPend.t + 200){
-      clearTimeout(grabPend.timer); grabPend = null;
-      msgGrab("No empezó a grabar: el IMU no está dando lecturas. Déjalo quieto unos segundos y vuelve a picar Grabar; si sigue, apágalo y préndelo.", "bad");
-    }
-  }
-  $("gEstado").textContent = o.man_turn ? (o.rec ? "sí · girando…" : "girando…") : (o.rec ? "sí" : "no");
-  $("gEstado").style.color = o.rec ? "var(--bad)" : "";
-  $("gN").textContent = o.path_n > 1 ? `${o.path_n} puntos · ${(o.path_m/10).toFixed(1)} m` + (o.path_full ? " (memoria llena)" : "") : "nada";
-  $("gFlash").textContent = ["no", "sí", "error al guardar", "sí (al encender)", "guardando…"][o.path_flash] || "—";
-  $("gFlash").style.color = o.path_flash === 2 ? "var(--bad)" : (o.path_flash === 1 || o.path_flash === 3) ? "var(--ok)" : "";
-  const est = CAM_ESTADOS[o.path_state] || o.path_state;
-  $("gRep").textContent = o.path_state === "RUNNING" ? `${est} · ${o.path_phase} · punto ${o.path_i} / ${o.path_n}` : est;
-  $("gRep").style.color = o.path_state === "RUNNING" ? "var(--warn)" : o.path_state === "DONE" ? "var(--ok)" : (o.path_state === "IDLE" ? "" : "var(--bad)");
-}
-async function repetirCamino(){
-  const pr = Math.round(+$("pwmRecto").value), pg = Math.round(+$("pwmGiro").value);
-  if(pr < 10 || pr > 90 || pg < 10 || pg > 90){ msgGrab("Los PWM deben estar entre 10 y 90 %.", "bad"); return; }
-  const esp = Math.max(0, Math.min(600, Math.round(+$("esperaCp").value || 0)));
-  const id = 1 + Math.floor(Math.random()*65000);
-  await enviar(`J${pr},${pg},${id},${esp}`);
-  msgGrab(`Repitiendo el camino (PWM ${pr} %, giro ${pg} %, espera ${esp} s en las paradas).`);
-}
+const FW_APP = 41;   // versión del firmware que espera esta app (4.1)
 
 // ---------------- Manual ----------------
 let repetidor = null, cmdManual = null;
@@ -783,7 +648,6 @@ const TECLAS = {ArrowUp:"F", ArrowDown:"B", ArrowLeft:"L", ArrowRight:"R", w:"F"
 document.addEventListener("keydown", e => {
   if(e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
   if(TECLAS[e.key]){ e.preventDefault(); if(!e.repeat) iniciarManual(TECLAS[e.key]); }
-  if((e.key === "c" || e.key === "C") && !e.repeat && ultimoN && ultimoN.rec){ e.preventDefault(); enviar("W2"); msgGrab("Parada marcada."); }
   if(e.key === " "){ e.preventDefault(); parar(); }
 });
 document.addEventListener("keyup", e => { if(TECLAS[e.key]) pararRepetidor(); });
@@ -830,68 +694,37 @@ function registrar(t){
 function actualizarBotones(){
   if(typeof pintarControl === "function") pintarControl();
   const corriendo = ultimoN && ultimoN.route === "RUNNING";
-  const grabando = !!(ultimoN && ultimoN.rec);
-  const repitiendo = !!(ultimoN && ultimoN.path_state === "RUNNING");
   $("btnCargar").disabled = !conectado || corriendo || !$("tablaRuta").rows.length;
-  $("btnIniciar").disabled = !conectado || corriendo || grabando || repitiendo || !rutaVerificada;
-  $("btnGrabar").disabled = !conectado || grabando;   // si hay ruta o repetición, Grabar la cancela
-  $("btnCheck").disabled = !conectado || !grabando;
-  $("btnTerminarGrab").disabled = !conectado || !grabando;
-  $("btnRepetir").disabled = !conectado || corriendo || grabando || repitiendo || !(ultimoN && ultimoN.path_n > 1);
-  document.querySelectorAll("#girosExactos button").forEach(b => b.disabled = !conectado || corriendo || repitiendo);
-  $("btnControl").disabled = !conectado;
-  $("btnFactor").disabled = !conectado || corriendo;
-  $("btnObst").disabled = !conectado;
-  $("btnTrim").disabled = !conectado;
-  $("btnEva").disabled = !conectado || corriendo;
-  $("btnRecta").disabled = !conectado || corriendo || grabando || repitiendo;
+  $("btnIniciar").disabled = !conectado || corriendo || !rutaVerificada;
+  document.querySelectorAll("#girosExactos button").forEach(b => b.disabled = !conectado || corriendo);
+  $("btnRecta").disabled = !conectado || corriendo;
+  $("btnObsRecta").disabled = !conectado || corriendo;
 }
 $("btnConectar").onclick = () => { $("chkReconectar").checked = true; conectar(); };
 $("btnDesconectar").onclick = desconectar;
 $("btnAgregar").onclick = () => { filaRuta(90, 100, "R"); renumerar(); rutaVerificada = false; };
-$("btnCargar").onclick = () => cargarRuta();
+$("btnCargar").onclick = () => { rectaConEva = false; cargarRuta(); };
 $("btnRecta").onclick = () => {
   const m = +$("rectaM").value;
   if(!(m >= 0.1 && m <= 600)){ msgRuta("La distancia debe estar entre 0.1 y 600 m.", "bad"); return; }
-  cargarRuta([{lado:"R", grados:0, giro:0, cm: Math.round(m*100)}]);
+  rectaConEva = false;
+  cargarRuta([{lado:"R", grados:0, giro:0, cm: Math.round(m*100)}], false);
+};
+$("btnObsRecta").onclick = () => {
+  const m = +$("obsM").value;
+  if(!(m >= 1 && m <= 600)){ msgRuta("La distancia debe estar entre 1 y 600 m.", "bad"); return; }
+  rectaConEva = true;
+  cargarRuta([{lado:"R", grados:0, giro:0, cm: Math.round(m*100)}], true);
 };
 $("btnIniciar").onclick = iniciarRuta;
-$("btnControl").onclick = enviarControl;
-$("btnFactor").onclick = enviarFactor;
-$("btnObst").onclick = enviarObst;
-$("btnTrim").onclick = enviarTrim;
-$("btnEva").onclick = enviarEva;
 $("btnParar").onclick = parar;
-function pedirGrabar(intento){
-  enviar("W1");
-  grabPend = {t: Date.now(), timer: setTimeout(() => {
-    if(!grabPend) return;
-    if(intento < 3) pedirGrabar(intento + 1);   // la orden pudo perderse por Bluetooth: reintentar
-    else { grabPend = null; msgGrab("El carrito no contestó a Grabar. Revisa que la Telemetría se esté actualizando; si no, desconecta y vuelve a conectar.", "bad"); }
-  }, 3500)};
-}
-$("btnGrabar").onclick = () => {
-  if(ultimoT && ultimoT.fw !== undefined && ultimoT.fw < FW_APP){
-    msgGrab(`El carrito tiene el firmware v${Math.floor(ultimoT.fw/10)}.${ultimoT.fw%10} y esta app necesita la v${FW_APP/10}. Carga el firmware nuevo al STM32.`, "bad"); return;
-  }
-  // misma velocidad que la recta de la ruta: la compensación de motores está ajustada a esa velocidad
-  const v = Math.max(1, Math.min(9, Math.round((+$("pwmRecto").value || 80)/10)));
-  $("vel").value = v; $("velTxt").textContent = (v*10) + " %"; enviar(String(v));
-  clearTimeout(grabPend && grabPend.timer);
-  msgGrab(`Empezando a grabar a ${v*10} %…`); pedirGrabar(1);
-};
-$("btnCheck").onclick = () => { enviar("W2"); msgGrab("Parada marcada."); };
-$("btnTerminarGrab").onclick = () => { pararRepetidor(); enviar("W0"); msgGrab("Guardando el camino en el carrito…"); };
-$("btnRepetir").onclick = repetirCamino;
 document.querySelectorAll("#girosExactos button").forEach(b => b.onclick = () => { pararRepetidor(); enviar("Q" + b.dataset.giro); });
 $("btnCsv").onclick = descargarCsv;
 $("btnLimpiar").onclick = () => { datos.length = 0; serie.length = 0; $("nDatos").textContent = "0 tramas guardadas"; dibujar(); };
 $("log").insertAdjacentHTML("beforebegin", '<label style="display:flex;gap:6px;align-items:center;margin:8px 0 6px"><input type="checkbox" id="chkLogTodo" style="width:auto"> mostrar también las tramas de telemetría en el registro</label>');
 
-$("factorGiro").addEventListener("input", () => { rutaVerificada = false; renumerar(); });
 $("btnRutaOriginal").onclick = rutaOriginal;
 CAMPOS_CFG.forEach(id => { $(id).addEventListener("input", guardarConfig); $(id).addEventListener("change", guardarConfig); });
-document.querySelectorAll("#evaTramos input").forEach(c => c.addEventListener("change", guardarConfig));
 cargarConfig();
 renumerar(); dibujar();
 if(!navigator.bluetooth){ estadoBle("Sin Bluetooth web: " + motivoSinBluetooth()); }
