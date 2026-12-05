@@ -101,11 +101,11 @@
     <div class="grid2">
       <div><label>Rodear por</label>
         <select id="evaLado"><option value="1" selected>Izquierda</option><option value="2">Derecha</option></select></div>
-      <div><label>Detenerse a (cm)</label><input id="evaDet" type="number" min="25" max="80" step="5" value="40"></div>
-      <div><label>Abrirse de lado (cm)</label><input id="evaAncho" type="number" min="10" max="200" step="5" value="25"></div>
-      <div><label>Rebasar (cm)</label><input id="evaLargo" type="number" min="10" max="400" step="5" value="80"></div>
+      <div><label>Detectar a (cm)</label><input id="evaDet" type="number" min="20" max="200" step="5" value="45"></div>
+      <div><label>Abrirse de lado (cm)</label><input id="evaAncho" type="number" min="10" max="200" step="5" value="60"></div>
+      <div><label>Largo a rebasar (cm)</label><input id="evaLargo" type="number" min="0" max="400" step="5" value="60"></div>
     </div>
-    <div class="hint">Siempre activo en las rectas de la ruta y en "Solo línea recta": si ve un obstáculo a esa distancia se detiene (con el frenado queda ~10–25 cm antes); si sigue ahí 1 s, gira 90° hacia el lado elegido, se abre, gira 90° para quedar paralelo, rebasa, gira 90° hacia su línea, regresa a ella, gira 90° al rumbo del tramo y sigue. Si lo quitan antes de 1 s, sigue sin rodear. La distancia del tramo se cuenta sobre la línea original, así que llega al checkpoint donde debe. Medidas: abrirse ≈ mitad del ancho del obstáculo + 15 cm; rebasar ≈ fondo del obstáculo + 50 cm (el carrito mide ~25 cm). Con 20 y 30 cm chocaba en la simulación. No bajes "detenerse a" de 35 cm: en la simulación a 35 quedaba a 3 cm y ya no hay lugar para girar. Se manda al cargar la ruta.</div>
+    <div class="hint">Evasión cuadrada (la de la v2.23), siempre activa en las rectas de la ruta y en "Solo línea recta": al ver el obstáculo a "detectar a" (3 lecturas seguidas) gira 90° hacia el lado elegido, se abre "abrirse de lado", gira 90° para quedar paralelo, avanza "detectar a" + "largo a rebasar" (de fábrica 45 + 60 = 105 cm), gira 90° hacia su línea y revisa con el ultrasónico: si el obstáculo sigue ahí avanza 30 cm más y vuelve a revisar; si ya no, regresa a su línea, gira 90° al rumbo del tramo y sigue. La distancia del tramo se cuenta sobre la línea original. Se manda al cargar la ruta.</div>
     <div class="kv" style="margin-top:8px">
       <div><span>Evasión</span><b id="rEva">—</b></div>
       <div><span>Distancia a su línea</span><b id="rLat">—</b></div>
@@ -470,7 +470,7 @@ function renumerar(){
 
 // ---------------- Guardar ruta y ajustes en este navegador ----------------
 // Así la tabla y los valores siguen ahí al recargar la página.
-const CLAVE_CFG = "carrito_cfg_v4";
+const CLAVE_CFG = "carrito_cfg_v43";   // nueva clave: no se cargan medidas de evasión viejas
 const CAMPOS_CFG = ["rectaM","evaLado","evaDet","evaAncho","evaLargo","pwmRecto","pwmGiro","esperaCp","vel"];
 let cargandoCfg = false;
 function guardarConfig(){
@@ -520,8 +520,8 @@ let rutaVerificada = false, esperandoRuta = null, rutaIdActiva = 0, giroEsperado
 const PARO_OBSTACULO_CM = 20;
 function comandoEva(){
   const lim = (id, a, b) => Math.round(Math.max(a, Math.min(b, +$(id).value || a)));
-  // lado, detenerse a, abrirse, rebasar, ángulo (no se usa), tramos (0 = todos), modo 3 = rodear tras 1 s detenido
-  return `O${+$("evaLado").value === 2 ? 2 : 1},${lim("evaDet",25,80)},${lim("evaAncho",10,200)},${lim("evaLargo",10,400)},60,0,3`;
+  // lado, detectar a, abrirse, largo a rebasar, ángulo (no se usa), tramos (0 = todos), modo 2 = evasión cuadrada (v2.23)
+  return `O${+$("evaLado").value === 2 ? 2 : 1},${lim("evaDet",20,200)},${lim("evaAncho",10,200)},${lim("evaLargo",0,400)},60,0,2`;
 }
 async function cargarRuta(rutaRecta){
   const recta = Array.isArray(rutaRecta);
@@ -575,7 +575,7 @@ async function iniciarRuta(){
 }
 function msgRuta(t, clase){ const m = $("msgRuta"); m.textContent = t; m.style.color = clase === "ok" ? "var(--ok)" : clase === "bad" ? "var(--bad)" : "var(--muted)"; }
 
-const FW_APP = 42;   // versión del firmware que espera esta app (4.2)
+const FW_APP = 43;   // versión del firmware que espera esta app (4.3)
 
 // ---------------- Manual ----------------
 let repetidor = null, cmdManual = null;
