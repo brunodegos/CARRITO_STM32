@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carrito STM32 · Control HM-10</title>
+<style>
+  :root{
+    --bg:#0f141b; --panel:#161d26; --panel2:#1c2531; --line:#2a3544; --text:#e6edf3; --muted:#8b98a8;
+    --accent:#4fa3ff; --ok:#3fb950; --warn:#d29922; --bad:#f85149;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{position:sticky;top:0;z-index:5;display:flex;gap:10px;align-items:center;flex-wrap:wrap;
+    padding:10px 14px;background:#0b1016;border-bottom:1px solid var(--line)}
+  header h1{font-size:16px;margin:0 8px 0 0;font-weight:600}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--bad);display:inline-block;margin-right:6px}
+  .dot.on{background:var(--ok)} .dot.wait{background:var(--warn)}
+  main{display:grid;gap:14px;padding:14px;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));max-width:1400px;margin:0 auto}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+  section h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 10px;font-weight:600}
+  button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer}
+  button:hover:not(:disabled){border-color:var(--accent)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#04121f;font-weight:600}
+  button.stop{background:var(--bad);border-color:var(--bad);color:#fff;font-weight:700;letter-spacing:.05em}
+  input,select{background:#0e141b;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 8px;font:inherit;width:100%}
+  table{width:100%;border-collapse:collapse}
+  th{color:var(--muted);font-weight:500;text-align:left;font-size:13px;padding:6px 4px;border-bottom:1px solid var(--line)}
+  td{padding:5px 4px;border-bottom:1px solid #202a37}
+  td.n{color:var(--muted);width:34px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .row > *{flex:1}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 12px}
+  label{font-size:13px;color:var(--muted);display:block;margin-bottom:3px}
+  .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+  .kv div{background:var(--panel2);border-radius:8px;padding:8px}
+  .kv b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+  .kv span{font-size:12px;color:var(--muted)}
+  .badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:var(--panel2);border:1px solid var(--line)}
+  .badge.ok{color:var(--ok);border-color:var(--ok)} .badge.bad{color:var(--bad);border-color:var(--bad)} .badge.warn{color:var(--warn);border-color:var(--warn)}
+  .bar{height:10px;background:var(--panel2);border-radius:5px;overflow:hidden;margin-top:6px}
+  .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+  .pad{display:grid;grid-template-columns:repeat(3,72px);grid-template-rows:repeat(3,60px);gap:8px;justify-content:center;user-select:none;-webkit-user-select:none;touch-action:none}
+  .pad button{font-size:20px;padding:0}
+  .hint{font-size:12px;color:var(--muted);margin-top:8px}
+  #log{height:180px;overflow:auto;background:#0b1016;border-radius:8px;padding:8px;font:12px/1.35 ui-monospace,Consolas,monospace;color:#b9c4d0;white-space:pre-wrap;word-break:break-all}
+  canvas{width:100%;height:160px;background:#0b1016;border-radius:8px;display:block}
+  .wide{grid-column:1/-1}
+  .msg{margin-top:8px;font-size:13px;min-height:18px}
+  .stopbar{position:fixed;right:14px;bottom:14px;z-index:10}
+  .stopbar button{padding:16px 26px;font-size:18px;border-radius:12px;box-shadow:0 6px 24px #000a}
+  /* ---- Control con el teléfono (pantalla completa) ---- */
+  #ctl{position:fixed;inset:0;z-index:20;background:var(--bg);display:none;flex-direction:column;gap:10px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+    user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;overscroll-behavior:none}
+  #ctl.abierto{display:flex}
+  #ctl .top{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  #ctl .estado{display:flex;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--muted)} #ctl .estado b{color:var(--text)}
+  #ctlPad{flex:1;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:10px;min-height:0;max-width:520px;width:100%;margin:0 auto}
+  #ctlPad button{font-size:clamp(28px,9vw,54px);border-radius:16px;padding:0;touch-action:none}
+  #ctlPad button.activo{background:var(--accent);color:#08111c;border-color:var(--accent)}
+  #ctlPad .stopc{background:#3a1416;border-color:var(--bad);color:#ffb4ae}
+  #ctl .giros{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-width:520px;width:100%;margin:0 auto}
+  #ctl .giros button{padding:12px 4px;font-size:15px}
+  #ctl .vel{max-width:520px;width:100%;margin:0 auto}
+  #ctl .avisoC{color:var(--warn);font-size:14px;text-align:center;min-height:18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Carrito STM32</h1>
+  <span><span id="dot" class="dot"></span><span id="estadoBle">Desconectado</span></span>
+  <span id="avisoFw" style="color:var(--bad);font-weight:600"></span>
+  <button id="btnConectar" class="primary">Conectar HM-10</button>
+  <button id="btnDesconectar" disabled>Desconectar</button>
+  <button id="btnAbrirCtl">🎮 Control</button>
+  <label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--muted)"><input type="checkbox" id="chkTodos" style="width:auto"> mostrar todos los dispositivos</label>
+  <label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--muted)"><input type="checkbox" id="chkReconectar" style="width:auto" checked> reconectar solo</label>
+</header>
+
+<main>
+  <section>
+    <h2>Ruta</h2>
+    <table>
+      <thead><tr><th>Tramo</th><th>Giro</th><th>Grados</th><th>Distancia (cm)</th><th></th></tr></thead>
+      <tbody id="tablaRuta"></tbody>
+    </table>
+    <div class="row" style="margin-top:8px">
+      <button id="btnAgregar">+ Tramo</button>
+      <button id="btnRutaOriginal" title="Vuelve a la ruta y ajustes que trae el código">Ruta original</button>
+      <span class="hint" id="totalRuta"></span>
+    </div>
+    <div class="grid2" style="margin-top:12px">
+      <div><label>PWM en recta (%)</label><input id="pwmRecto" type="number" min="10" max="90" step="5" value="80"></div>
+      <div><label>PWM máximo de giro (%)</label><input id="pwmGiro" type="number" min="10" max="90" step="5" value="90"></div>
+      <div><label>Espera en cada checkpoint (s) · en carrito: <b id="esperaActual">—</b></label><input id="esperaCp" type="number" min="0" max="600" step="1" value="10"></div>
+      <div><label>Factor de giro · en carrito: <b id="giroActual">—</b></label><input id="factorGiro" type="number" min="0.9" max="1.1" step="0.001" value="1.000"></div>
+    </div>
+    <div class="hint">Espera: se queda quieto ese tiempo en cada checkpoint donde se detiene (no en la salida ni en la meta). Con 0 solo hace la pausa de 2.5 s antes de girar. Se manda al iniciar la ruta.</div>
+    <div class="hint">Factor de giro = lo que marca el IMU / lo que giró de verdad. Con la escuadra: 356.6 / 360 = 0.990. Se envía al cargar la ruta.</div>
+    <div class="row" style="margin-top:12px">
+      <button id="btnCargar" disabled>1. Cargar en el carrito</button>
+      <button id="btnIniciar" class="primary" disabled>2. Iniciar ruta</button>
+    </div>
+    <div class="msg" id="msgRuta"></div>
+    <h2 style="margin-top:16px">Solo línea recta</h2>
+    <div class="grid2">
+      <div><label>Distancia (m)</label><input id="rectaM" type="number" min="0.1" max="600" step="0.1" value="5"></div>
+      <div style="display:flex;align-items:flex-end"><button id="btnRecta" disabled style="width:100%">Avanzar recto</button></div>
+    </div>
+    <div class="hint">Avanza en línea recta la distancia indicada, sin giros, con el mismo control, PWM de recta, paro por obstáculo y evasión que la ruta. Arranca en cuanto el carrito confirma (2–4 s). Reemplaza la ruta en el carrito: para la ruta completa vuelve a usar "1. Cargar en el carrito".</div>
+    <div class="hint">Deja el carrito quieto unos segundos después de encenderlo (el IMU calibra el giroscopio). La ruta corre sola en el STM32: si se pierde el Bluetooth el carrito sigue, y al reconectar vuelve la telemetría.</div>
+  </section>
+
+  <section>
+    <h2>Estado de la ruta</h2>
+    <div class="row" style="margin-bottom:10px">
+      <span>Estado: <span id="rEstado" class="badge">—</span></span>
+      <span>Fase: <span id="rFase" class="badge">—</span></span>
+    </div>
+    <div class="kv">
+      <div><span>Tramo</span><b id="rTramo">—</b></div>
+      <div><span>Avance del tramo</span><b id="rAvance">—</b></div>
+      <div><span>Giro acumulado</span><b id="rGiroTot">—</b></div>
+      <div><span>Error de rumbo</span><b id="rErr">—</b></div>
+      <div><span>Corrección</span><b id="rCorr">—</b></div>
+      <div><span>Tiempo</span><b id="rTiempo">—</b></div>
+      <div><span>Calibración IMU (S G A M)</span><b id="rCal">—</b></div>
+      <div><span>Reinicios del IMU</span><b id="rImuRes">—</b></div>
+      <div><span>Errores I2C del IMU</span><b id="rI2c">—</b></div>
+      <div><span>Último arranque STM32</span><b id="rReset" style="font-size:14px">—</b></div>
+      <div><span>Resets por pin al IMU</span><b id="rHwRst">—</b></div>
+    </div>
+    <div class="bar"><i id="rBar"></i></div>
+    <div class="msg" id="rExplica"></div>
+  </section>
+
+  <section>
+    <h2>Control PID de rumbo (recta y curva)</h2>
+    <div class="grid2">
+      <div><label>Kp (‰ PWM / grado)</label><input id="kp" type="number" step="0.5" min="0" value="25"></div>
+      <div><label>Kd (‰ PWM / (grado/s))</label><input id="kd" type="number" step="0.1" min="0" value="3"></div>
+      <div><label>Ki (‰ PWM / (grado·s))</label><input id="ki" type="number" step="0.5" min="0" value="5"></div>
+      <div><label>Integral ahora</label><div id="ctlI" class="badge" style="margin-top:6px">—</div></div>
+      <div><label>Estado</label><div id="ctlEstado" class="badge" style="margin-top:6px">sin confirmar</div></div>
+      <div style="display:flex;align-items:flex-end"><button id="btnControl" disabled style="width:100%">Enviar control</button></div>
+    </div>
+    <div class="hint">Corrección = compensación + Kp × error + Ki × (error acumulado en el tiempo) + Kd × (cambio del error por segundo). Ej.: Kp = 25 → con 1° de error un motor sube 2.5 % de PWM y el otro baja 2.5 %. Kd frena la corrección cuando el error ya está bajando (evita que serpentee). Ki elimina el error que se queda fijo (el PD solo dejaba el carrito ~0.5° chueco todo el tiempo): va sumando el error y corrige hasta que llega a 0. Solo suma avanzando de frente, después del primer segundo de cada recta y fuera de curvas y evasión; se conserva entre tramos (aprende la diferencia entre motores) y se borra al cambiar la compensación. "Integral ahora" = cuánto está corrigiendo (‰ de PWM). Ki = 0 → PD como antes.</div>
+    <h2 style="margin-top:16px">Compensación de motores</h2>
+    <div class="grid2">
+      <div><label>Compensación (‰, − = más PWM a la izquierda) · en carrito: <b id="trimActual">—</b></label><input id="trim" type="number" step="1" min="-250" max="250" value="-46"></div>
+      <div style="display:flex;align-items:flex-end"><button id="btnTrim" disabled style="width:100%">Enviar compensación</button></div>
+    </div>
+    <div class="hint">Con PD (sin integral) esta compensación sostiene la diferencia entre motores. En una recta larga mira el error de rumbo promedio: compensación nueva = actual + 15 × error promedio (con su signo). Ej.: −58 con error +0.6° → −49.</div>
+    <h2 style="margin-top:16px">Calibración de distancia</h2>
+    <div class="grid2">
+      <div><label>Factor (1.000 = sin cambio) · en carrito: <b id="factorActual">—</b></label><input id="factor" type="number" step="0.005" min="0.5" max="2" value="1.000"></div>
+      <div style="display:flex;align-items:flex-end"><button id="btnFactor" disabled style="width:100%">Enviar factor</button></div>
+    </div>
+    <div class="hint">En el piso real: manda un tramo de 500 cm y mide lo que recorrió de verdad. Factor = distancia real / 500. Si se queda corto (las llantas patinan), el factor es menor que 1; si se pasa, mayor que 1.</div>
+    <h2 style="margin-top:16px">Paro por obstáculo</h2>
+    <div class="grid2">
+      <div><label>Distancia (cm, 0 = apagado) · en carrito: <b id="obstActual">—</b></label><input id="obstCm" type="number" min="0" max="200" step="1" value="20"></div>
+      <div style="display:flex;align-items:flex-end"><button id="btnObst" disabled style="width:100%">Enviar</button></div>
+    </div>
+    <div class="hint">El ultrasónico ve el piso a ~50–75 cm; con 40 cm un desnivel lo paraba. Se envía también al cargar la ruta.</div>
+    <h2 style="margin-top:16px">Evasión de obstáculos</h2>
+    <div class="kv">
+      <div><span>Evasión</span><b id="rEva">—</b></div>
+      <div><span>Distancia a su línea</span><b id="rLat">—</b></div>
+      <div><span>En carrito</span><b id="rEvaCfg" style="font-size:14px">—</b></div>
+    </div>
+    <div class="grid2">
+      <div><label>Modo</label>
+        <select id="evaModo">
+          <option value="2" selected>Rectangular (gira 90°, rebasa, revisa y regresa)</option>
+          <option value="1">Curva</option>
+        </select></div>
+      <div><label>Rodear por</label>
+        <select id="evaLado">
+          <option value="0" selected>Apagado</option>
+          <option value="1">Izquierda</option>
+          <option value="2">Derecha</option>
+        </select></div>
+      <div><label>Detectar a (cm)</label><input id="evaDet" type="number" min="20" max="200" step="5" value="45"></div>
+      <div><label>Abrirse de lado (cm)</label><input id="evaAncho" type="number" min="10" max="200" step="5" value="60"></div>
+      <div><label>Largo a rebasar (cm)</label><input id="evaLargo" type="number" min="0" max="400" step="5" value="60"></div>
+      <div><label>Ángulo máximo de la curva (°, solo modo curva)</label><input id="evaAng" type="number" min="10" max="60" step="5" value="60"></div>
+      <div><label>Tramos donde actúa</label>
+        <div id="evaTramos" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
+          <label><input type="checkbox" value="1" checked> 1</label><label><input type="checkbox" value="2" checked> 2</label>
+          <label><input type="checkbox" value="3" checked> 3</label><label><input type="checkbox" value="4"> 4</label>
+          <label><input type="checkbox" value="5" checked> 5</label><label><input type="checkbox" value="6" checked> 6</label>
+        </div></div>
+      <div style="display:flex;align-items:flex-end"><button id="btnEva" disabled style="width:100%">Enviar evasión</button></div>
+    </div>
+    <div class="hint">El modo curva necesita detectar a 60 cm o más (con 45 cm no alcanza a abrirse y choca). Rectangular: al ver el obstáculo (3 lecturas seguidas) se detiene, gira 90° hacia el lado elegido, avanza "abrirse de lado", gira 90° para quedar paralelo, avanza hasta rebasar el obstáculo, gira 90° hacia su línea y revisa con el ultrasónico: si el obstáculo sigue ahí, vuelve a quedar paralelo, avanza 30 cm y revisa otra vez (hasta 8 veces); si ya está libre, regresa a su línea, gira al rumbo del tramo y sigue. Curva: lo mismo pero sin detenerse, con curvas de hasta el ángulo máximo. La distancia del tramo se cuenta sobre la línea original, así que termina donde debe. Abrirse de lado = mitad del ancho del obstáculo + mitad del ancho del carrito + ~10 cm. Largo a rebasar = profundidad del obstáculo + largo del carrito + ~10 cm. Si no queda espacio en el tramo (≈ detección + largo + 2.5 × abrirse + 30 cm), se detiene como antes. El ultrasónico ve el piso a ~55–65 cm: con detección mayor a ~50 cm inclínalo un poco hacia arriba. Se envía también al cargar la ruta.</div>
+  </section>
+
+  <section>
+    <h2>Manual</h2>
+    <div class="pad">
+      <span></span><button data-cmd="F">▲</button><span></span>
+      <button data-cmd="L">◀</button><button id="btnS">■</button><button data-cmd="R">▶</button>
+      <span></span><button data-cmd="B">▼</button><span></span>
+    </div>
+    <div style="margin-top:12px"><label>Velocidad manual: <b id="velTxt">40 %</b></label>
+      <input id="vel" type="range" min="1" max="9" value="6"></div>
+    <div class="hint">Mantén presionado para moverlo (se repite cada 150 ms). En la computadora: W A S D o flechas para moverlo, barra espaciadora para parar. En el teléfono usa el botón <b>🎮 Control</b> de arriba: abre los controles en pantalla completa. Abajo de ~50 % los motores pueden no arrancar (sobre todo con la pila baja).</div>
+    <div style="margin-top:12px"><label>Giro exacto (en su lugar, con el IMU)</label></div>
+    <div class="row" id="girosExactos">
+      <button data-giro="L90" disabled>↺ 90° izq.</button><button data-giro="L45" disabled>↺ 45° izq.</button>
+      <button data-giro="R45" disabled>45° der. ↻</button><button data-giro="R90" disabled>90° der. ↻</button>
+    </div>
+    <h2 style="margin-top:16px">Grabar y repetir camino</h2>
+    <div class="kv">
+      <div><span>Grabando</span><b id="gEstado">—</b></div>
+      <div><span>Camino grabado</span><b id="gN">—</b></div>
+      <div><span>Guardado en el carrito</span><b id="gFlash">—</b></div>
+      <div><span>Repetición</span><b id="gRep" style="font-size:14px">—</b></div>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="btnGrabar" disabled>● Grabar</button>
+      <button id="btnCheck" disabled>Parada</button>
+      <button id="btnTerminarGrab" disabled>■ Terminar y guardar</button>
+      <button id="btnRepetir" class="primary" disabled>▶ Repetir camino</button>
+    </div>
+    <div class="msg" id="msgGrab"></div>
+    <div class="hint">Cómo grabar: pon el carrito en la salida y pícale "Grabar" (la velocidad manual se pone igual al PWM de recta). Manéjalo como quieras: adelante, reversa, giros con ◀ ▶ o giros exactos, rodeos. Se guarda el camino completo (un punto cada 5 cm). Donde quieras que espere, pícale "Parada" (o la tecla C). Al final pícale "Terminar y guardar": se guarda en la memoria del carrito y no se borra al apagarlo.</div>
+    <div class="hint">Cómo repetir: regresa el carrito a la salida <b>en el mismo lugar y con la misma orientación</b> y pícale "Repetir camino". Sigue los puntos con el control PD; donde giraste en su lugar o cambiaste a reversa, se detiene y gira igual; las correcciones chiquitas (menos de 15°) las hace sin detenerse. En las paradas espera el tiempo de "Espera en cada checkpoint". Usa el PWM de recta y de giro de la sección Ruta. Se detiene si hay un obstáculo enfrente (no lo rodea). PARAR la cancela. Máximo 250 m de camino.</div>
+  </section>
+
+  <section>
+    <h2>Telemetría</h2>
+    <div class="kv">
+      <div><span>Comando</span><b id="tCmd">—</b></div>
+      <div><span>Motivo</span><b id="tReason" style="font-size:14px">—</b></div>
+      <div><span>Rumbo</span><b id="tHeading">—</b></div>
+      <div><span>Velocidad</span><b id="tSpeed">—</b></div>
+      <div><span>PWM izq / der</span><b id="tPwm">—</b></div>
+      <div><span>Fuente</span><b id="tSrc">—</b></div>
+      <div><span>Firmware</span><b id="tFw">—</b></div>
+      <div><span>Batería (mín.)</span><b id="tBat" style="font-size:15px">—</b></div>
+      <div><span>3.3 V STM32/IMU (mín.)</span><b id="tVdd" style="font-size:15px">—</b></div>
+    </div>
+    <div style="margin-top:8px"><span class="hint">Encoders (mm/s) ID · IT · DD · DT</span><div id="tEnc" style="font-variant-numeric:tabular-nums;font-size:16px">—</div></div>
+  </section>
+
+  <section>
+    <h2>Gráfica (últimos 60 s)</h2>
+    <canvas id="graf" width="800" height="200"></canvas>
+    <div class="hint"><span style="color:#4fa3ff">■</span> error de rumbo (°) &nbsp; <span style="color:#d29922">■</span> corrección (%)</div>
+  </section>
+
+  <section class="wide">
+    <h2>Datos</h2>
+    <div class="row">
+      <button id="btnCsv">Descargar CSV</button>
+      <button id="btnLimpiar">Borrar datos</button>
+      <span class="hint" id="nDatos">0 tramas guardadas</span>
+    </div>
+    <div style="margin-top:10px" id="log"></div>
+  </section>
+</main>
+
+<div class="stopbar"><button class="stop" id="btnParar">PARAR</button></div>
+
+<!-- Control manual a pantalla completa (pensado para el teléfono) -->
+<div id="ctl">
+  <div class="top">
+    <div class="estado">
+      <span><span id="ctlDot" class="dot"></span><b id="ctlBle">Desconectado</b></span>
+      <span>Vel. <b id="ctlVelR">—</b></span>
+      <span>Rumbo <b id="ctlRumbo">—</b></span>
+      <span>Enfrente <b id="ctlObs">—</b></span>
+      <span>Pila <b id="ctlBat">—</b></span>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button id="ctlConectar" class="primary">Conectar</button>
+      <button id="btnCerrarCtl">✕ Cerrar</button>
+    </div>
+  </div>
+  <div class="avisoC" id="ctlAviso"></div>
+  <div id="ctlPad">
+    <span></span><button data-cmd="F">▲</button><span></span>
+    <button data-cmd="L">◀</button><button class="stopc" id="ctlStop">■</button><button data-cmd="R">▶</button>
+    <span></span><button data-cmd="B">▼</button><span></span>
+  </div>
+  <div class="giros">
+    <button data-giro="L90">↺ 90°</button><button data-giro="L45">↺ 45°</button><button data-giro="R45">45° ↻</button><button data-giro="R90">90° ↻</button>
+  </div>
+  <div class="vel"><label>Velocidad: <b id="ctlVelTxt">60 %</b></label><input id="ctlVel" type="range" min="1" max="9" value="6"></div>
+</div>
+
+<script>
+"use strict";
+// ---------------- Conexión BLE (HM-10: servicio FFE0, característica FFE1) ----------------
+const SERVICIO = 0xFFE0;
+let dispositivo = null, carRx = null, carTx = null, conectado = false, buffer = "";
+let colaEscritura = Promise.resolve();
+const $ = id => document.getElementById(id);
+
+function estadoBle(texto, clase){ $("estadoBle").textContent = texto; $("dot").className = "dot " + (clase||""); }
+
+async function conectar(){
+  if(!navigator.bluetooth){ alert(motivoSinBluetooth()); return; }
+  try{
+    const opciones = $("chkTodos").checked
+      ? {acceptAllDevices:true, optionalServices:[SERVICIO]}
+      : {filters:[{services:[SERVICIO]},{namePrefix:"HM"},{namePrefix:"BT"},{namePrefix:"MLT"},{namePrefix:"CC41"},{namePrefix:"JDY"}], optionalServices:[SERVICIO]};
+    dispositivo = await navigator.bluetooth.requestDevice(opciones);
+    dispositivo.addEventListener("gattserverdisconnected", alDesconectar);
+    await abrirGatt();
+  }catch(e){ registrar("! " + e.message); estadoBle("Desconectado"); }
+}
+
+async function abrirGatt(){
+  estadoBle("Conectando…","wait");
+  const servidor = await dispositivo.gatt.connect();
+  const servicio = await servidor.getPrimaryService(SERVICIO);
+  const cars = await servicio.getCharacteristics();
+  carRx = cars.find(c => c.properties.notify) || cars[0];
+  carTx = cars.find(c => c.properties.writeWithoutResponse || c.properties.write) || carRx;
+  await carRx.startNotifications();
+  carRx.addEventListener("characteristicvaluechanged", alRecibir);
+  conectado = true; buffer = "";
+  estadoBle("Conectado: " + (dispositivo.name || "HM-10"), "on");
+  $("btnDesconectar").disabled = false;
+  actualizarBotones();
+  registrar("# conectado");
+}
+
+function alDesconectar(){
+  conectado = false; actualizarBotones();
+  $("btnDesconectar").disabled = !dispositivo;
+  registrar("# conexión perdida");
+  if($("chkReconectar").checked && dispositivo) reintentar(0);
+  else estadoBle("Desconectado");
+}
+async function reintentar(n){
+  if(conectado || !dispositivo || !$("chkReconectar").checked) return;
+  estadoBle("Reconectando… (" + (n+1) + ")","wait");
+  try{ await abrirGatt(); }catch(e){ setTimeout(() => reintentar(n+1), 2500); }
+}
+function desconectar(){
+  $("chkReconectar").checked = false;
+  if(dispositivo && dispositivo.gatt.connected) dispositivo.gatt.disconnect();
+  estadoBle("Desconectado");
+}
+
+// Envía una línea terminada en \n, en paquetes de 20 bytes, una tras otra.
+let escriturasPendientes = 0;   // para no amontonar órdenes repetidas si el Bluetooth va lento
+function enviar(linea){
+  if(!conectado || !carTx) return Promise.resolve(false);
+  escriturasPendientes++;
+  const datos = new TextEncoder().encode(linea + "\n");
+  colaEscritura = colaEscritura.then(async () => {
+    for(let i = 0; i < datos.length; i += 20){
+      const trozo = datos.slice(i, i + 20);
+      for(let intento = 0; ; intento++){
+        try{
+          if(carTx.properties.writeWithoutResponse && carTx.writeValueWithoutResponse && intento < 2) await carTx.writeValueWithoutResponse(trozo);
+          else if(carTx.writeValueWithResponse && carTx.properties.write) await carTx.writeValueWithResponse(trozo);
+          else await carTx.writeValue(trozo);
+          break;
+        }catch(e){
+          if(intento >= 3) throw e;
+          await espera(80);
+        }
+      }
+    }
+    await espera(60);   // UART a 9600: da tiempo al STM32 entre comandos
+  }).catch(e => registrar("! envío: " + e.message)).finally(() => escriturasPendientes--);
+  registrar("> " + linea);
+  return colaEscritura.then(() => true);
+}
+const espera = ms => new Promise(r => setTimeout(r, ms));
+// Explica por qué no hay Web Bluetooth en esta página.
+function motivoSinBluetooth(){
+  let enMarco = false; try{ enMarco = window.top !== window; }catch(e){ enMarco = true; }
+  if(enMarco) return "La app está abierta dentro de otra página (por ejemplo la vista previa del chat). Ábrela sola: descarga el archivo y ábrelo con doble clic, o usa el link de GitHub Pages.";
+  if(!window.isSecureContext) return "Esta dirección no es segura (" + location.origin + "). Ábrela desde https (GitHub Pages), desde http://localhost o como archivo con doble clic.";
+  if(navigator.brave) return "Brave trae el Bluetooth web apagado: entra a brave://flags, busca \"Web Bluetooth API\", actívalo y reinicia Brave. O usa Chrome/Edge.";
+  if(/iPhone|iPad/.test(navigator.userAgent)) return "Safari y Chrome en iPhone no tienen Bluetooth web. Abre el link en la app Bluefy.";
+  if(/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) return "En Linux, Chrome necesita activarlo: entra a chrome://flags, activa \"Experimental Web Platform features\" y reinicia. Revisa también que el Bluetooth de la PC esté encendido.";
+  return "Este navegador no tiene Bluetooth web. Usa Chrome o Edge actualizados (Windows, Mac o Android).";
+}
+
+function alRecibir(ev){
+  buffer += new TextDecoder().decode(ev.target.value);
+  let i;
+  while((i = buffer.indexOf("\n")) >= 0){
+    const linea = buffer.slice(0, i).trim(); buffer = buffer.slice(i + 1);
+    if(linea) procesarLinea(linea);
+  }
+  if(buffer.length > 4000) buffer = "";
+}
+
+// ---------------- Telemetría ----------------
+let ultimoN = null, ultimoT = null, ultimoD = null;   // ultimoN = N + D juntas
+const datos = [];          // todas las tramas para el CSV
+const serie = [];          // {t, err, corr} para la gráfica
+
+function procesarLinea(linea){
+  if(linea[0] !== "{"){ registrar("< " + linea); return; }   // Q/R/E de la prueba J, mensajes del módulo
+  let o; try{ o = JSON.parse(linea); }catch(e){ registrar("< " + linea); return; }
+  if((o.type === "T" && o.cmd === undefined) || (o.type === "N" && o.route === undefined) || (o.type === "D" && o.bat_mv === undefined)){ registrar("< (trama incompleta) " + linea); return; }
+  o._pc_ms = Date.now();
+  datos.push(o); $("nDatos").textContent = datos.length + " tramas guardadas";
+  if(o.type === "T"){ ultimoT = o; pintarT(o); }
+  // N (ruta y camino) y D (ajustes, IMU, voltajes) se juntan en un solo estado
+  else if(o.type === "N"){ ultimoN = Object.assign({}, ultimoD || {}, o); pintarN(ultimoN); }
+  else if(o.type === "D"){ ultimoD = o; if(ultimoN){ ultimoN = Object.assign({}, ultimoN, o, {type: "N"}); pintarN(ultimoN); } }
+  if($("chkLogTodo") && $("chkLogTodo").checked) registrar("< " + linea);
+  pintarControl();
+}
+
+const MOTIVOS = {
+  DONE:"Ruta terminada.", CANCELLED:"Detenida a mano.", IMU:"El IMU no dio datos en 8 s (se detuvo a esperarlo y no volvió).",
+  ATASCO:"No avanzó ni con el PWM al máximo (atorado o encoders con signo mal).", EVASION:"No pudo rodear el obstáculo (sigue ahí después de 8 intentos).",
+  LIMIT:"Se acabó el tiempo máximo de la ruta (15 min).", ERROR:"Fase desconocida (error interno).",
+  TIMER:"El programa principal se trabó.", NO_IMU:"No inició: el IMU no está listo.", NO_ROUTE:"No inició: no hay ruta cargada.",
+  RUNNING:"En ruta.", IDLE:"Sin ruta en curso."
+};
+
+function pintarN(o){
+  const est = $("rEstado"); est.textContent = o.route;
+  est.className = "badge " + (o.route === "RUNNING" ? "warn" : o.route === "DONE" ? "ok" : (o.route === "IDLE" ? "" : "bad"));
+  $("rFase").textContent = o.phase === "ESPERA" && o.route === "RUNNING" && o.leg_mm > 0 ? "ESPERA (checkpoint)" : o.phase;
+  if(o.cp_wait !== undefined) $("esperaActual").textContent = o.cp_wait + " s";
+  $("rTramo").textContent = o.leg ? (o.leg + " / " + o.legs) : ("— / " + o.legs);
+  $("rAvance").textContent = o.leg_target_mm ? ((o.leg_mm/10).toFixed(0) + " / " + (o.leg_target_mm/10) + " cm") : "—";
+  $("rBar").style.width = o.leg_target_mm ? Math.min(100, 100*o.leg_mm/o.leg_target_mm) + "%" : "0";
+  $("rGiroTot").textContent = o.turn_total + "°";
+  $("rErr").textContent = typeof o.hdg_err !== "number" ? "—" : o.hdg_err.toFixed(1) + "°";
+  $("rCorr").textContent = typeof o.steer !== "number" ? "—" : (o.steer/10).toFixed(1) + " %";
+  $("rTiempo").textContent = typeof o.elapsed_ms !== "number" ? "—" : (o.elapsed_ms/1000).toFixed(0) + " s";
+  if(typeof o.vdd_mv === "number"){
+    const v = (a,b) => (a/1000).toFixed(2) + " V (" + (b/1000).toFixed(2) + ")";
+    $("tVdd").textContent = v(o.vdd_mv, o.vdd_min_mv);
+    $("tVdd").style.color = o.vdd_min_mv < 3100 ? "var(--bad)" : o.vdd_min_mv < 3200 ? "var(--warn)" : "var(--ok)";
+    $("tBat").textContent = v(o.bat_mv, o.bat_min_mv);
+  }
+  if(typeof o.i2c_err === "number") $("rI2c").textContent = o.i2c_err;
+  if(typeof o.trim === "number") $("trimActual").textContent = o.trim + " ‰";
+  if(typeof o.imu_hw_rst === "number") $("rHwRst").textContent = o.imu_hw_rst;
+  if(typeof o.reset === "string"){ $("rReset").textContent = o.reset; $("rReset").style.color = o.reset === "BAJO_VOLTAJE" ? "var(--bad)" : ""; }
+  if(typeof o.imu_resets === "number"){ $("rImuRes").textContent = o.imu_resets; $("rImuRes").style.color = o.imu_resets ? "var(--warn)" : "var(--ok)"; }
+  if(o.imu_cal !== undefined){
+    const c = o.imu_cal, sy = (c>>6)&3, g = (c>>4)&3, a = (c>>2)&3, m = c&3;
+    $("rCal").textContent = `S${sy} G${g} A${a} M${m}`;
+    $("rCal").style.color = g === 3 ? "var(--ok)" : "var(--warn)";
+  }
+  if(o.eva !== undefined){
+    const nomEva = {0:"—",1:"curva: saliendo",2:"curva: rebasando",3:"curva: regresando",11:"girando 90° hacia el lado",12:"abriéndose de lado",13:"girando paralelo",14:"rebasando",15:"girando hacia su línea",16:"revisando si sigue",17:"regresando a su línea",18:"girando al rumbo del tramo",19:"sigue ahí: girando paralelo",20:"avanzando otro poco"};
+    $("rEva").textContent = nomEva[o.eva] || o.eva;
+    $("rEva").style.color = o.eva ? "var(--warn)" : "";
+    $("rLat").textContent = (o.lat_mm/10).toFixed(0) + " cm" + (o.lat_mm > 0 ? " (der.)" : o.lat_mm < 0 ? " (izq.)" : "");
+  }
+  if(o.eva_cfg !== undefined){
+    const c = String(o.eva_cfg).split(",").map(Number);
+    if(!c[0]) $("rEvaCfg").textContent = "apagada";
+    else {
+      const tr = []; for(let k = 0; k < 10; k++) if(!c[5] || (c[5]>>k)&1) tr.push(k+1);
+      $("rEvaCfg").textContent = `${c[6]===1?"curva":"rectangular"} · ${c[0]===1?"izq.":"der."} · detecta ${c[1]} · abre ${c[2]} · rebasa ${c[3]} cm · ${c[4]}° · tramos ${c[5]? tr.filter(t=>t<=6).join(","):"todos"}`;
+    }
+  }
+
+  if(o.rec !== undefined) pintarCamino(o);
+  $("rExplica").textContent = MOTIVOS[o.route] || "";
+  if(o.route === "RUNNING") rutaIdActiva = o.route_id; else rutaIdActiva = 0;
+  // Confirmaciones
+  revisarRuta(o); revisarControl(o);
+  serie.push({t:o._pc_ms, err:o.hdg_err, corr:typeof o.steer === "number" ? o.steer/10 : null}); recortarSerie(); dibujar();
+  actualizarBotones();
+}
+function pintarT(o){
+  $("tCmd").textContent = o.cmd + (o.requested !== o.cmd ? " (→" + o.requested + ")" : "");
+  $("tReason").textContent = o.reason;
+  $("tHeading").textContent = typeof o.heading !== "number" ? "—" : o.heading.toFixed(1) + "°";
+  $("tSpeed").textContent = typeof o.speed !== "number" ? "—" : o.speed.toFixed(2) + " m/s";
+  $("tPwm").textContent = o.left + " / " + o.right + " %";
+  $("tSrc").textContent = o.steer_src || "—";
+  if(o.fw !== undefined){
+    $("tFw").textContent = "v" + Math.floor(o.fw/10) + "." + (o.fw%10); $("tFw").style.color = o.fw !== FW_APP ? "var(--bad)" : "";
+    $("avisoFw").textContent = o.fw !== FW_APP ? `⚠ El carrito tiene el firmware v${Math.floor(o.fw/10)}.${o.fw%10}; esta app es para la v${Math.floor(FW_APP/10)}.${FW_APP%10}. Carguen el mismo número de versión o la ruta no se va a verificar.` : "";
+  }
+  $("tEnc").textContent = (o.enc_mmps || []).join(" · ");
+  if(!ultimoN || o._pc_ms - ultimoN._pc_ms > 3000){
+    serie.push({t:o._pc_ms, err:null, corr:(o.steer||0)/10}); recortarSerie(); dibujar();
+  }
+}
+function recortarSerie(){ const lim = Date.now() - 60000; while(serie.length && serie[0].t < lim) serie.shift(); }
+
+function dibujar(){
+  const c = $("graf"), g = c.getContext("2d"), W = c.width, H = c.height;
+  g.clearRect(0,0,W,H);
+  g.strokeStyle = "#2a3544"; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(0,H/2); g.lineTo(W,H/2); g.stroke();
+  const ahora = Date.now(), esc = (H/2-10)/10;   // ±10 unidades
+  g.fillStyle = "#8b98a8"; g.font = "12px system-ui"; g.fillText("+10", 4, 14); g.fillText("-10", 4, H-4);
+  const linea = (campo, color) => {
+    g.strokeStyle = color; g.lineWidth = 2; g.beginPath(); let pen = false;
+    for(const p of serie){
+      const v = p[campo]; if(v === null || v === undefined){ pen = false; continue; }
+      const x = W - (ahora - p.t)/60000*W, y = H/2 - Math.max(-10, Math.min(10, v))*esc;
+      if(pen) g.lineTo(x,y); else g.moveTo(x,y); pen = true;
+    }
+    g.stroke();
+  };
+  linea("err", "#4fa3ff"); linea("corr", "#d29922");
+}
+
+// ---------------- Ruta ----------------
+// [grados, cm, lado] — ruta de la pista (foto)
+const RUTA_INICIAL = [[0,1530,"R"],[44,1400,"R"],[88,3370,"R"],[90,3881,"R"],[89,1050,"R"],[45,1840,"R"]];
+function filaRuta(grados, cm, lado){
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td class="n"></td>
+    <td><select class="lado"><option value="R">Der.</option><option value="L">Izq.</option></select></td>
+    <td><input class="grados" type="number" min="0" max="180" step="0.1" value="${grados}"></td>
+    <td><input class="cm" type="number" min="0" max="65535" step="1" value="${cm}"></td>
+    <td><button class="quitar" title="Quitar">✕</button></td>`;
+  tr.querySelector(".lado").value = lado || "R";
+  tr.querySelector(".quitar").onclick = () => { tr.remove(); renumerar(); };
+  tr.querySelectorAll("input,select").forEach(e => e.addEventListener("input", () => { rutaVerificada = false; renumerar(); }));
+  $("tablaRuta").appendChild(tr);
+}
+function renumerar(){
+  const filas = [...$("tablaRuta").rows];
+  filas.forEach((f,i) => f.cells[0].textContent = i+1);
+  const r = leerRuta();
+  const giros = Math.round(r.reduce((s,t) => s + t.giro*10, 0))/10, cm = r.reduce((s,t) => s + t.cm, 0);
+  $("totalRuta").textContent = `${r.length} tramos · ${(cm/100).toFixed(2)} m · giro total ${giros}°`;
+  $("btnAgregar").disabled = filas.length >= 10;
+  actualizarBotones();
+  guardarConfig();
+}
+
+// ---------------- Guardar ruta y ajustes en este navegador ----------------
+// Así la tabla y los valores siguen ahí al recargar la página.
+const CLAVE_CFG = "carrito_cfg_v3";
+const CAMPOS_CFG = ["evaModo","evaLado","evaDet","evaAncho","evaLargo","evaAng","rectaM","pwmRecto","pwmGiro","esperaCp","factorGiro","kp","kd","ki","factor","obstCm","vel","trim"];
+let cargandoCfg = false;
+function guardarConfig(){
+  if(cargandoCfg) return;
+  const cfg = {ruta: leerRuta().map(t => [t.grados, t.cm, t.lado]), campos: {}};
+  CAMPOS_CFG.forEach(id => cfg.campos[id] = $(id).value);
+  cfg.evaTramos = [...document.querySelectorAll("#evaTramos input")].map(c => c.checked);
+  try{ localStorage.setItem(CLAVE_CFG, JSON.stringify(cfg)); }catch(e){}
+}
+function cargarConfig(){
+  let cfg = null;
+  try{ cfg = JSON.parse(localStorage.getItem(CLAVE_CFG)); }catch(e){}
+  cargandoCfg = true;
+  $("tablaRuta").innerHTML = "";
+  const ruta = cfg && Array.isArray(cfg.ruta) && cfg.ruta.length ? cfg.ruta : RUTA_INICIAL;
+  ruta.slice(0, 10).forEach(([g,cm,lado]) => filaRuta(g, cm, lado));
+  if(cfg && cfg.campos) CAMPOS_CFG.forEach(id => { if(cfg.campos[id] !== undefined) $(id).value = cfg.campos[id]; });
+  if(cfg && Array.isArray(cfg.evaTramos)) document.querySelectorAll("#evaTramos input").forEach((c,k) => { if(cfg.evaTramos[k] !== undefined) c.checked = !!cfg.evaTramos[k]; });
+  $("velTxt").textContent = ($("vel").value*10) + " %";
+  cargandoCfg = false;
+}
+function rutaOriginal(){
+  if(!confirm("¿Borrar la ruta y los ajustes guardados y volver a los del código?")) return;
+  try{ localStorage.removeItem(CLAVE_CFG); }catch(e){}
+  location.reload();
+}
+function leerRuta(){
+  return [...$("tablaRuta").rows].map(f => {
+    const g = Math.max(0, Math.min(180, Math.round((+f.querySelector(".grados").value || 0)*10)/10));   // con una décima
+    const lado = f.querySelector(".lado").value;
+    return {lado, grados:g, giro: lado === "R" ? g : -g, cm: Math.max(0, Math.min(65535, Math.round(+f.querySelector(".cm").value || 0)))};
+  });
+}
+// Misma suma que Ruta_Suma() en el firmware (uint32).
+function sumaRuta(r){
+  let s = 0;
+  r.forEach((t,k) => {
+    s = (Math.imul(s,31) + (k+1)) >>> 0;
+    s = (Math.imul(s,31) + (Math.round(t.giro*10) + 3600)) >>> 0;   // el carrito guarda décimas de grado
+    s = (Math.imul(s,31) + t.cm) >>> 0;
+    s = (Math.imul(s,31) + 0) >>> 0;   // radio (siempre 0)
+  });
+  return s;
+}
+
+let rutaVerificada = false, esperandoRuta = null, rutaIdActiva = 0, giroEsperado = null;
+async function cargarRuta(rutaRecta){
+  const recta = Array.isArray(rutaRecta);
+  const r = recta ? rutaRecta : leerRuta();
+  if(!r.length){ msgRuta("Agrega al menos un tramo.", "bad"); return; }
+  rutaVerificada = false; actualizarBotones();
+  msgRuta("Enviando ruta…");
+  const fg = Math.round(Math.max(0.9, Math.min(1.1, +$("factorGiro").value || 1))*1000);
+  giroEsperado = fg;
+  await enviar("Y0,1000,10,0,30");   // ladeo apagado (ya no se usa)
+  await enviar(comandoEva());
+  await enviar("K" + fg);
+  await enviar("U" + valorObst());
+  await enviar("P0");
+  for(let i = 0; i < r.length; i++) await enviar(`P${i+1},${r[i].lado}${Number.isInteger(r[i].grados) ? r[i].grados : r[i].grados.toFixed(1)},${r[i].cm}`);
+  esperandoRuta = {suma: sumaRuta(r), n: r.length, hasta: Date.now() + 8000, recta, cm: r[0].cm};
+  msgRuta("Esperando confirmación del carrito…");
+  setTimeout(() => {
+    if(esperandoRuta && !rutaVerificada){
+      const e = esperandoRuta; esperandoRuta = null;
+      const n = ultimoN, edad = n ? Date.now() - n._pc_ms : Infinity;
+      if(edad > 5000) msgRuta("No están llegando datos del carrito (ninguna trama N en " + (n ? Math.round(edad/1000) + " s" : "toda la sesión") + "). La conexión manda pero no recibe: desconecta, vuelve a conectar y revisa que la sección Telemetría se actualice.", "bad");
+      else if(n.route === "RUNNING") msgRuta("El carrito tiene una ruta en curso. Presiona PARAR y vuelve a cargarla.", "bad");
+      else if(ultimoT && ultimoT.fw !== undefined && ultimoT.fw !== FW_APP) msgRuta(`El carrito sí contesta, pero tiene el firmware v${Math.floor(ultimoT.fw/10)}.${ultimoT.fw%10} y esta app es para la v${Math.floor(FW_APP/10)}.${FW_APP%10}: calculan distinto la ruta. Carguen el firmware de la misma versión al STM32.`, "bad");
+      else msgRuta(`El carrito respondió, pero con otra ruta: ${n.legs} tramos (se mandaron ${e.n}), suma ${n.route_sum} (esperada ${e.suma})${n.turn_factor!==undefined && giroEsperado!==null && n.turn_factor!==giroEsperado ? ", factor de giro " + n.turn_factor : ""}. Algunos comandos no llegaron; vuelve a cargarla.`, "bad");
+    }
+  }, 8200);   // la trama N llega cada 2 s
+}
+function revisarRuta(o){
+  if(o.turn_factor !== undefined) $("giroActual").textContent = (o.turn_factor/1000).toFixed(3);
+  if(esperandoRuta && o.legs === esperandoRuta.n && o.route_sum === esperandoRuta.suma &&
+     (giroEsperado === null || o.turn_factor === undefined || o.turn_factor === giroEsperado)){
+    const recta = esperandoRuta.recta, cmRecta = esperandoRuta.cm;
+    esperandoRuta = null;
+    if(recta){
+      rutaVerificada = false; actualizarBotones();
+      msgRuta(`✓ Recta de ${(cmRecta/100).toFixed(2)} m confirmada; arrancando. Para la ruta completa vuelve a cargarla.`, "ok");
+      iniciarRuta();
+    } else {
+      rutaVerificada = true;
+      msgRuta(`✓ Ruta verificada en el carrito (${o.legs} tramos).`, "ok");
+    }
+  } else if(rutaVerificada && o.route_sum !== sumaRuta(leerRuta())){
+    rutaVerificada = false; msgRuta("La ruta del carrito ya no coincide con la tabla. Cárgala otra vez.", "bad");
+  }
+}
+async function iniciarRuta(){
+  const pr = Math.round(+$("pwmRecto").value), pg = Math.round(+$("pwmGiro").value);
+  if(pr < 10 || pr > 90 || pg < 10 || pg > 90){ msgRuta("Los PWM deben estar entre 10 y 90 %.", "bad"); return; }
+  const esp = Math.max(0, Math.min(600, Math.round(+$("esperaCp").value || 0)));
+  const id = 1 + Math.floor(Math.random()*65000);
+  await enviar(`G${pr},${pg},${id},${esp}`);
+  msgRuta(`Orden de inicio enviada (id ${id}, espera ${esp} s en cada checkpoint).`);
+}
+function msgRuta(t, clase){ const m = $("msgRuta"); m.textContent = t; m.style.color = clase === "ok" ? "var(--ok)" : clase === "bad" ? "var(--bad)" : "var(--muted)"; }
+
+// ---------------- Control ----------------
+let ctlEsperado = null;
+async function enviarControl(){
+  const x100 = v => Math.max(0, Math.min(65535, Math.round((+v || 0)*100)));
+  ctlEsperado = {kp:x100($("kp").value), kd:x100($("kd").value), ki:x100($("ki").value)};
+  await enviar(`C${ctlEsperado.kp},${ctlEsperado.kd},${ctlEsperado.ki}`);
+  const e = $("ctlEstado"); e.textContent = "esperando…"; e.className = "badge warn";
+}
+function revisarControl(o){
+  const e = $("ctlEstado");
+  if(o.i_term !== undefined) $("ctlI").textContent = (o.i_term > 0 ? "+" : "") + o.i_term + " ‰";
+  if(ctlEsperado && o.kp === ctlEsperado.kp && o.kd === ctlEsperado.kd && o.ki === ctlEsperado.ki){
+    ctlEsperado = null;
+  }
+  if(!ctlEsperado){
+    e.textContent = `en carrito: ${o.ki ? "PID" : "PD"}  Kp ${o.kp/100}  Ki ${(o.ki||0)/100}  Kd ${o.kd/100}`; e.className = "badge ok";
+  }
+  $("factorActual").textContent = (o.dist_factor/1000).toFixed(3);
+  if(o.obst_cm !== undefined) $("obstActual").textContent = o.obst_cm ? o.obst_cm + " cm" : "apagado";
+}
+function valorObst(){ const v = Math.round(+$("obstCm").value || 0); return v === 0 ? 0 : Math.max(10, Math.min(200, v)); }
+async function enviarObst(){ await enviar("U" + valorObst()); }
+function comandoEva(){
+  let mask = 0; document.querySelectorAll("#evaTramos input").forEach(c => { if(c.checked) mask |= 1 << (+c.value - 1); });
+  const lado = mask ? (+$("evaLado").value || 0) : 0;
+  const lim = (id, a, b) => Math.round(Math.max(a, Math.min(b, +$(id).value || a)));
+  return `O${lado},${lim("evaDet",20,200)},${lim("evaAncho",10,200)},${lim("evaLargo",0,400)},${lim("evaAng",10,60)},${mask},${+$("evaModo").value === 1 ? 1 : 2}`;
+}
+async function enviarEva(){ await enviar(comandoEva()); }
+async function enviarTrim(){
+  const v = Math.round(+$("trim").value || 0);
+  if(v < -250 || v > 250){ alert("La compensación va de -250 a 250."); return; }
+  await enviar("A" + (v + 1000));
+}
+async function enviarFactor(){
+  const f = Math.round((+$("factor").value || 1)*1000);
+  if(f < 500 || f > 2000){ alert("El factor debe estar entre 0.5 y 2."); return; }
+  await enviar("M" + f);
+}
+
+// ---------------- Grabar y repetir camino ----------------
+const FW_APP = 40;   // versión del firmware que espera esta app (4.0)
+let grabPend = null;   // orden Grabar esperando confirmación del carrito
+// W1 grabar · W2 parada · W0 terminar y guardar · J<pwm recta>,<pwm giro>,<id>,<espera s> repetir · Q<R|L><grados> giro exacto
+const CAM_ESTADOS = {IDLE:"—", RUNNING:"repitiendo", DONE:"terminado ✓", CANCELLED:"detenido a mano", IMU:"se perdió el IMU",
+  ATASCO:"atorado", LIMIT:"tiempo máximo", NO_PATH:"no hay camino grabado", NO_IMU:"el IMU no está listo", ERROR:"error"};
+function msgGrab(t, clase){ const m = $("msgGrab"); m.textContent = t; m.style.color = clase === "ok" ? "var(--ok)" : clase === "bad" ? "var(--bad)" : "var(--muted)"; }
+function pintarCamino(o){
+  if(grabPend){
+    if(o.rec){ clearTimeout(grabPend.timer); grabPend = null; msgGrab("Grabando: manéjalo; marca las paradas con \"Parada\" o la tecla C.", "ok"); }
+    else if(o.rec_msg === "NO_IMU" && o._pc_ms > grabPend.t + 200){
+      clearTimeout(grabPend.timer); grabPend = null;
+      msgGrab("No empezó a grabar: el IMU no está dando lecturas. Déjalo quieto unos segundos y vuelve a picar Grabar; si sigue, apágalo y préndelo.", "bad");
+    }
+  }
+  $("gEstado").textContent = o.man_turn ? (o.rec ? "sí · girando…" : "girando…") : (o.rec ? "sí" : "no");
+  $("gEstado").style.color = o.rec ? "var(--bad)" : "";
+  $("gN").textContent = o.path_n > 1 ? `${o.path_n} puntos · ${(o.path_m/10).toFixed(1)} m` + (o.path_full ? " (memoria llena)" : "") : "nada";
+  $("gFlash").textContent = ["no", "sí", "error al guardar", "sí (al encender)", "guardando…"][o.path_flash] || "—";
+  $("gFlash").style.color = o.path_flash === 2 ? "var(--bad)" : (o.path_flash === 1 || o.path_flash === 3) ? "var(--ok)" : "";
+  const est = CAM_ESTADOS[o.path_state] || o.path_state;
+  $("gRep").textContent = o.path_state === "RUNNING" ? `${est} · ${o.path_phase} · punto ${o.path_i} / ${o.path_n}` : est;
+  $("gRep").style.color = o.path_state === "RUNNING" ? "var(--warn)" : o.path_state === "DONE" ? "var(--ok)" : (o.path_state === "IDLE" ? "" : "var(--bad)");
+}
+async function repetirCamino(){
+  const pr = Math.round(+$("pwmRecto").value), pg = Math.round(+$("pwmGiro").value);
+  if(pr < 10 || pr > 90 || pg < 10 || pg > 90){ msgGrab("Los PWM deben estar entre 10 y 90 %.", "bad"); return; }
+  const esp = Math.max(0, Math.min(600, Math.round(+$("esperaCp").value || 0)));
+  const id = 1 + Math.floor(Math.random()*65000);
+  await enviar(`J${pr},${pg},${id},${esp}`);
+  msgGrab(`Repitiendo el camino (PWM ${pr} %, giro ${pg} %, espera ${esp} s en las paradas).`);
+}
+
+// ---------------- Manual ----------------
+let repetidor = null, cmdManual = null;
+function iniciarManual(c){
+  if(cmdManual === c) return;
+  pararRepetidor(); cmdManual = c;
+  enviar(c);
+  // repite cada 150 ms, pero solo si la orden anterior ya salió (si el Bluetooth va lento no se
+  // amontonan, y al soltar el "S" sale enseguida); el carrito se para solo si deja de recibirlas 0.7 s
+  repetidor = setInterval(() => { if(escriturasPendientes === 0) enviar(c); }, 150);
+  if(navigator.vibrate) try{ navigator.vibrate(12); }catch(e){}
+}
+function pararRepetidor(){
+  if(repetidor){ clearInterval(repetidor); repetidor = null; }
+  if(cmdManual){ cmdManual = null; enviar("S"); }
+  document.querySelectorAll("#ctlPad button.activo").forEach(b => b.classList.remove("activo"));
+}
+document.querySelectorAll(".pad button[data-cmd], #ctlPad button[data-cmd]").forEach(b => {
+  const c = b.dataset.cmd;
+  b.addEventListener("pointerdown", e => { e.preventDefault(); try{ b.setPointerCapture(e.pointerId); }catch(x){} b.classList.add("activo"); iniciarManual(c); });
+  ["pointerup","pointercancel","lostpointercapture"].forEach(t => b.addEventListener(t, pararRepetidor));
+  b.addEventListener("contextmenu", e => e.preventDefault());
+});
+
+// ---- Control a pantalla completa (teléfono) ----
+let wakeLock = null;
+async function abrirControl(){
+  $("ctl").classList.add("abierto"); document.body.style.overflow = "hidden";
+  $("ctlVel").value = $("vel").value; $("ctlVelTxt").textContent = ($("vel").value*10) + " %";
+  pintarControl();
+  try{ if(navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); }catch(e){}   // que no se apague la pantalla
+}
+function cerrarControl(){
+  pararRepetidor(); $("ctl").classList.remove("abierto"); document.body.style.overflow = "";
+  try{ if(wakeLock) wakeLock.release(); }catch(e){} wakeLock = null;
+}
+function pintarControl(){
+  if(!$("ctl").classList.contains("abierto")) return;
+  $("ctlBle").textContent = conectado ? "Conectado" : "Desconectado";
+  $("ctlDot").className = "dot" + (conectado ? " on" : "");
+  $("ctlConectar").style.display = conectado ? "none" : "";
+  const t = ultimoT, n = ultimoN;
+  $("ctlVelR").textContent = t ? (Math.abs(t.speed) < 0.005 ? "0" : t.speed.toFixed(2)) + " m/s" : "—";
+  $("ctlRumbo").textContent = t && t.heading !== null && t.heading !== undefined ? t.heading.toFixed(1) + "°" : "—";
+  $("ctlObs").textContent = t && t.obstacle !== null && t.obstacle !== undefined ? t.obstacle + " cm" : "—";
+  $("ctlObs").style.color = t && t.obstacle_state === "OBJECT" ? "var(--bad)" : "";
+  $("ctlBat").textContent = n && n.bat_mv ? (n.bat_mv/1000).toFixed(2) + " V" : "—";
+  $("ctlBat").style.color = n && n.bat_mv && n.bat_mv < 7000 ? "var(--bad)" : "";
+  let aviso = "";
+  if(!conectado) aviso = "Conéctate al carrito para moverlo.";
+  else if(t && t.reason === "OBSTACLE") aviso = "Hay algo enfrente: no avanza (atrás y giros sí funcionan).";
+  else if(n && n.route === "RUNNING") aviso = "Hay una ruta en curso: mover a mano la cancela.";
+  else if(n && n.bat_mv && n.bat_mv < 7000) aviso = "Pila baja: puede reiniciarse al girar.";
+  $("ctlAviso").textContent = aviso;
+  const ocupado = !conectado || (n && (n.route === "RUNNING" || n.path_state === "RUNNING"));
+  document.querySelectorAll("#ctl .giros button").forEach(b => b.disabled = ocupado);
+}
+$("btnAbrirCtl").onclick = abrirControl;
+$("btnCerrarCtl").onclick = cerrarControl;
+$("ctlConectar").onclick = () => $("btnConectar").click();
+$("ctlStop").addEventListener("pointerdown", e => { e.preventDefault(); parar(); });
+$("ctlVel").oninput = () => { $("vel").value = $("ctlVel").value; $("vel").oninput(); $("ctlVelTxt").textContent = ($("ctlVel").value*10) + " %"; };
+document.querySelectorAll("#ctl .giros button").forEach(b => b.onclick = () => { pararRepetidor(); enviar("Q" + b.dataset.giro); });
+$("ctl").addEventListener("contextmenu", e => e.preventDefault());
+document.addEventListener("visibilitychange", () => { if(document.hidden) pararRepetidor(); });   // si cambian de app, que se pare
+const TECLAS = {ArrowUp:"F", ArrowDown:"B", ArrowLeft:"L", ArrowRight:"R", w:"F", s:"B", a:"L", d:"R", W:"F", S:"B", A:"L", D:"R"};
+document.addEventListener("keydown", e => {
+  if(e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if(TECLAS[e.key]){ e.preventDefault(); if(!e.repeat) iniciarManual(TECLAS[e.key]); }
+  if((e.key === "c" || e.key === "C") && !e.repeat && ultimoN && ultimoN.rec){ e.preventDefault(); enviar("W2"); msgGrab("Parada marcada."); }
+  if(e.key === " "){ e.preventDefault(); parar(); }
+});
+document.addEventListener("keyup", e => { if(TECLAS[e.key]) pararRepetidor(); });
+$("vel").oninput = () => { $("velTxt").textContent = ($("vel").value*10) + " %"; enviar($("vel").value); };
+$("btnS").onclick = () => parar();
+
+function parar(){ pararRepetidor(); enviar("S"); setTimeout(() => enviar("S"), 120); setTimeout(() => enviar("S"), 300); }
+
+// ---------------- CSV y registro ----------------
+function descargarCsv(){
+  if(!datos.length){ alert("Todavía no hay datos."); return; }
+  const CONOCIDAS = ["ms","cmd","requested","ref","left","right","mode","reason","obstacle","obstacle_state",
+    "speed","heading","steer","steer_src","fw",
+    "route","route_id","leg","legs","phase","leg_mm","leg_target_mm","turn_total","hdg_err","kp","kd","ki","i_term",
+    "dist_factor","route_sum","elapsed_ms","imu_cal","turn_factor","obst_cm","imu_resets","vdd_mv","vdd_min_mv","bat_mv","bat_min_mv","i2c_err","reset","trim","imu_hw_rst","eva","lat_mm","eva_cfg","rec","path_n","path_m","path_flash","path_state","path_phase","path_i","cp_wait"];
+  const claves = new Set(["pc_ms","type"]);
+  datos.forEach(o => Object.keys(o).forEach(k => { if(CONOCIDAS.includes(k)) claves.add(k); }));
+  const cols = [...claves, "enc_id","enc_it","enc_dd","enc_dt"];
+  const esc = v => {
+    if(v === null || v === undefined) return "";
+    if(typeof v === "object") v = JSON.stringify(v);
+    v = String(v);
+    return /[",\n]/.test(v) ? `"${v.replace(/"/g,'""')}"` : v;
+  };
+  const filas = [cols.join(",")];
+  datos.forEach(o => {
+    const e = o.enc_mmps || [];
+    filas.push(cols.map(c => c === "pc_ms" ? o._pc_ms : c.startsWith("enc_") && c.length === 6 ? esc(e[["enc_id","enc_it","enc_dd","enc_dt"].indexOf(c)]) : esc(o[c])).join(","));
+  });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([filas.join("\n")], {type:"text/csv"}));
+  a.download = "carrito_" + new Date().toISOString().slice(0,19).replace(/[:T]/g,"-") + ".csv";
+  a.click(); URL.revokeObjectURL(a.href);
+}
+const lineasLog = [];
+function registrar(t){
+  const h = new Date().toLocaleTimeString();
+  lineasLog.push(h + "  " + t); if(lineasLog.length > 300) lineasLog.shift();
+  const el = $("log"); const abajo = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+  el.textContent = lineasLog.join("\n"); if(abajo) el.scrollTop = el.scrollHeight;
+}
+
+// ---------------- Botones ----------------
+function actualizarBotones(){
+  if(typeof pintarControl === "function") pintarControl();
+  const corriendo = ultimoN && ultimoN.route === "RUNNING";
+  const grabando = !!(ultimoN && ultimoN.rec);
+  const repitiendo = !!(ultimoN && ultimoN.path_state === "RUNNING");
+  $("btnCargar").disabled = !conectado || corriendo || !$("tablaRuta").rows.length;
+  $("btnIniciar").disabled = !conectado || corriendo || grabando || repitiendo || !rutaVerificada;
+  $("btnGrabar").disabled = !conectado || grabando;   // si hay ruta o repetición, Grabar la cancela
+  $("btnCheck").disabled = !conectado || !grabando;
+  $("btnTerminarGrab").disabled = !conectado || !grabando;
+  $("btnRepetir").disabled = !conectado || corriendo || grabando || repitiendo || !(ultimoN && ultimoN.path_n > 1);
+  document.querySelectorAll("#girosExactos button").forEach(b => b.disabled = !conectado || corriendo || repitiendo);
+  $("btnControl").disabled = !conectado;
+  $("btnFactor").disabled = !conectado || corriendo;
+  $("btnObst").disabled = !conectado;
+  $("btnTrim").disabled = !conectado;
+  $("btnEva").disabled = !conectado || corriendo;
+  $("btnRecta").disabled = !conectado || corriendo || grabando || repitiendo;
+}
+$("btnConectar").onclick = () => { $("chkReconectar").checked = true; conectar(); };
+$("btnDesconectar").onclick = desconectar;
+$("btnAgregar").onclick = () => { filaRuta(90, 100, "R"); renumerar(); rutaVerificada = false; };
+$("btnCargar").onclick = () => cargarRuta();
+$("btnRecta").onclick = () => {
+  const m = +$("rectaM").value;
+  if(!(m >= 0.1 && m <= 600)){ msgRuta("La distancia debe estar entre 0.1 y 600 m.", "bad"); return; }
+  cargarRuta([{lado:"R", grados:0, giro:0, cm: Math.round(m*100)}]);
+};
+$("btnIniciar").onclick = iniciarRuta;
+$("btnControl").onclick = enviarControl;
+$("btnFactor").onclick = enviarFactor;
+$("btnObst").onclick = enviarObst;
+$("btnTrim").onclick = enviarTrim;
+$("btnEva").onclick = enviarEva;
+$("btnParar").onclick = parar;
+function pedirGrabar(intento){
+  enviar("W1");
+  grabPend = {t: Date.now(), timer: setTimeout(() => {
+    if(!grabPend) return;
+    if(intento < 3) pedirGrabar(intento + 1);   // la orden pudo perderse por Bluetooth: reintentar
+    else { grabPend = null; msgGrab("El carrito no contestó a Grabar. Revisa que la Telemetría se esté actualizando; si no, desconecta y vuelve a conectar.", "bad"); }
+  }, 3500)};
+}
+$("btnGrabar").onclick = () => {
+  if(ultimoT && ultimoT.fw !== undefined && ultimoT.fw < FW_APP){
+    msgGrab(`El carrito tiene el firmware v${Math.floor(ultimoT.fw/10)}.${ultimoT.fw%10} y esta app necesita la v${FW_APP/10}. Carga el firmware nuevo al STM32.`, "bad"); return;
+  }
+  // misma velocidad que la recta de la ruta: la compensación de motores está ajustada a esa velocidad
+  const v = Math.max(1, Math.min(9, Math.round((+$("pwmRecto").value || 80)/10)));
+  $("vel").value = v; $("velTxt").textContent = (v*10) + " %"; enviar(String(v));
+  clearTimeout(grabPend && grabPend.timer);
+  msgGrab(`Empezando a grabar a ${v*10} %…`); pedirGrabar(1);
+};
+$("btnCheck").onclick = () => { enviar("W2"); msgGrab("Parada marcada."); };
+$("btnTerminarGrab").onclick = () => { pararRepetidor(); enviar("W0"); msgGrab("Guardando el camino en el carrito…"); };
+$("btnRepetir").onclick = repetirCamino;
+document.querySelectorAll("#girosExactos button").forEach(b => b.onclick = () => { pararRepetidor(); enviar("Q" + b.dataset.giro); });
+$("btnCsv").onclick = descargarCsv;
+$("btnLimpiar").onclick = () => { datos.length = 0; serie.length = 0; $("nDatos").textContent = "0 tramas guardadas"; dibujar(); };
+$("log").insertAdjacentHTML("beforebegin", '<label style="display:flex;gap:6px;align-items:center;margin:8px 0 6px"><input type="checkbox" id="chkLogTodo" style="width:auto"> mostrar también las tramas de telemetría en el registro</label>');
+
+$("factorGiro").addEventListener("input", () => { rutaVerificada = false; renumerar(); });
+$("btnRutaOriginal").onclick = rutaOriginal;
+CAMPOS_CFG.forEach(id => { $(id).addEventListener("input", guardarConfig); $(id).addEventListener("change", guardarConfig); });
+document.querySelectorAll("#evaTramos input").forEach(c => c.addEventListener("change", guardarConfig));
+cargarConfig();
+renumerar(); dibujar();
+if(!navigator.bluetooth){ estadoBle("Sin Bluetooth web: " + motivoSinBluetooth()); }
+</script>
+</body>
+</html>
