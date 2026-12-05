@@ -101,11 +101,11 @@
     <div class="grid2">
       <div><label>Rodear por</label>
         <select id="evaLado"><option value="1" selected>Izquierda</option><option value="2">Derecha</option></select></div>
-      <div><label>Detenerse a (cm)</label><input id="evaDet" type="number" min="25" max="80" step="5" value="45"></div>
+      <div><label>Detenerse a (cm)</label><input id="evaDet" type="number" min="25" max="80" step="5" value="40"></div>
       <div><label>Abrirse de lado (cm)</label><input id="evaAncho" type="number" min="10" max="200" step="5" value="25"></div>
-      <div><label>Rebasar (cm)</label><input id="evaLargo" type="number" min="10" max="400" step="5" value="60"></div>
+      <div><label>Rebasar (cm)</label><input id="evaLargo" type="number" min="10" max="400" step="5" value="80"></div>
     </div>
-    <div class="hint">Siempre activo en las rectas de la ruta y en "Solo línea recta": si ve un obstáculo se detiene a esa distancia; si sigue ahí 1 s, gira 90° hacia el lado elegido, se abre, gira 90° para quedar paralelo, rebasa, gira 90° hacia su línea, regresa a ella, gira 90° al rumbo del tramo y sigue. Si lo quitan antes de 1 s, sigue sin rodear. La distancia del tramo se cuenta sobre la línea original, así que llega al checkpoint donde debe. Medidas: abrirse ≈ mitad del ancho del obstáculo + 15 cm; rebasar ≈ fondo del obstáculo + 50 cm (se detiene a ~20 cm del obstáculo y el carrito mide ~25 cm). Con 20 y 30 cm chocaba en la simulación. Se manda al cargar la ruta.</div>
+    <div class="hint">Siempre activo en las rectas de la ruta y en "Solo línea recta": si ve un obstáculo a esa distancia se detiene (con el frenado queda ~10–25 cm antes); si sigue ahí 1 s, gira 90° hacia el lado elegido, se abre, gira 90° para quedar paralelo, rebasa, gira 90° hacia su línea, regresa a ella, gira 90° al rumbo del tramo y sigue. Si lo quitan antes de 1 s, sigue sin rodear. La distancia del tramo se cuenta sobre la línea original, así que llega al checkpoint donde debe. Medidas: abrirse ≈ mitad del ancho del obstáculo + 15 cm; rebasar ≈ fondo del obstáculo + 50 cm (el carrito mide ~25 cm). Con 20 y 30 cm chocaba en la simulación. No bajes "detenerse a" de 35 cm: en la simulación a 35 quedaba a 3 cm y ya no hay lugar para girar. Se manda al cargar la ruta.</div>
     <div class="kv" style="margin-top:8px">
       <div><span>Evasión</span><b id="rEva">—</b></div>
       <div><span>Distancia a su línea</span><b id="rLat">—</b></div>
